@@ -2,7 +2,7 @@
  * Chart data state: decoding the compact wire format, merging live increments,
  * and the timeline of which levels are active when (for heat and hover).
  */
-import type { ChartBar, ChartResponse, Frame, Instrument, LevelKey, LevelSegment, Timeframe } from '@paradise/contract';
+import type { ChartBar, ChartResponse, Frame, Instrument, LevelKey, LevelSegment, LiveTick, Timeframe } from '@paradise/contract';
 
 export interface Segment {
   /** Stable id: tf, key and window start identify a segment uniquely. */
@@ -27,6 +27,8 @@ export interface ChartState {
   engineVersion: string;
   warnings: string[];
   generatedAt: string;
+  /** When the last live tick arrived (unix s); unset without a live feed. */
+  tickAt?: number;
 }
 
 export function decode(keys: readonly LevelKey[], s: LevelSegment): Segment {
@@ -47,9 +49,41 @@ export function applyChart(prev: ChartState | null, res: ChartResponse): ChartSt
   };
   if (res.since === null || !prev || prev.chartTf !== res.chartTf) return { ...base, bars: res.bars, segments: sortSegments(segs) };
   const since = res.since;
-  const bars = [...prev.bars.filter((b) => b.t < since), ...res.bars];
+  // Bars a live tick started that the provider doesn't have yet stay until it does.
+  const newest = res.bars[res.bars.length - 1]?.t ?? -Infinity;
+  const bars = [...prev.bars.filter((b) => b.t < since), ...res.bars, ...prev.bars.filter((b) => b.t >= since && b.t > newest)];
   const segments = sortSegments([...prev.segments.filter((s) => s.to <= since), ...segs]);
-  return { ...base, bars, segments };
+  // While live ticks flow they're ahead of the provider: merge its copy of the forming bar instead of
+  // stepping it back (its open is the record; keep the wider range and the newer close).
+  const ticking = prev.tickAt !== undefined && Date.parse(res.generatedAt) / 1000 - prev.tickAt < TICK_FRESH_S;
+  const mine = prev.bars.find((b) => b.t === newest), theirs = res.bars[res.bars.length - 1];
+  if (ticking && mine && theirs && !theirs.complete) {
+    bars[bars.indexOf(theirs)] = { ...theirs, h: Math.max(theirs.h, mine.h), l: Math.min(theirs.l, mine.l), c: mine.c, v: Math.max(theirs.v, mine.v) };
+    return { ...base, bars, segments, lastPrice: prev.lastPrice, tickAt: prev.tickAt };
+  }
+  return { ...base, bars, segments, tickAt: prev.tickAt };
+}
+
+/** A tick this recent means the live feed is ahead of the provider's forming bar. */
+const TICK_FRESH_S = 15;
+const BAR_SECONDS: Partial<Record<Timeframe, number>> = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1H': 3600 };
+
+/**
+ * Fold one live tick (a second of trading) into the forming candle, or start the
+ * next intraday candle on the same grid. Daily and longer: only a forming bar moves;
+ * the next one comes with the regular refresh. Levels are never touched.
+ */
+export function applyTick(prev: ChartState, t: LiveTick): ChartState {
+  const last = prev.bars[prev.bars.length - 1];
+  if (!last || t.sym !== prev.instrument.symbol || t.s < last.t) return prev;
+  const span = BAR_SECONDS[prev.chartTf];
+  const live = { lastPrice: { price: t.c, time: new Date(t.e * 1000).toISOString() }, generatedAt: new Date(t.e * 1000).toISOString(), tickAt: t.e };
+  const fold = (b: ChartBar): ChartBar => ({ ...b, h: Math.max(b.h, t.h), l: Math.min(b.l, t.l), c: t.c, v: b.v + t.v });
+  if (span === undefined) return last.complete ? prev : { ...prev, ...live, bars: [...prev.bars.slice(0, -1), fold(last)] };
+  if (t.s < last.t + span) return { ...prev, ...live, bars: [...prev.bars.slice(0, -1), fold(last)] };
+  // Whole bar spans from the last bar keep the session grid (9:30, 10:30 … for 1H), even across nights.
+  const start = last.t + Math.floor((t.s - last.t) / span) * span;
+  return { ...prev, ...live, bars: [...prev.bars, { t: start, o: t.o, h: t.h, l: t.l, c: t.c, v: t.v, complete: false }] };
 }
 
 /**

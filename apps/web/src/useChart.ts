@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './api.ts';
-import { applyChart, type ChartState } from './chart/state.ts';
+import { applyChart, applyTick, type ChartState } from './chart/state.ts';
 import type { ViewState } from './lib/view.ts';
 
 /** How often a live chart asks for new data, by chart timeframe. */
@@ -52,6 +52,18 @@ export function useChart(view: ViewState, enabled: boolean) {
     }, POLL_MS[view.chartTf] ?? 30_000);
     return () => { stopped = true; clearInterval(id); };
   }, [key, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live stock ticks move the forming candle between refreshes (no feed for futures, crypto or indices).
+  useEffect(() => {
+    if (!enabled) return;
+    const ctrl = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const follow = () => api.ticks(view.symbol, (t) => setState((prev) => (prev ? applyTick(prev, t) : prev)), ctrl.signal)
+      .then((hasFeed) => { if (hasFeed && !ctrl.signal.aborted) retry = setTimeout(follow, 3_000); })
+      .catch(() => { if (!ctrl.signal.aborted) retry = setTimeout(follow, 10_000); });
+    void follow();
+    return () => { ctrl.abort(); clearTimeout(retry); };
+  }, [view.symbol, enabled]);
 
   return {
     state, error, loading,
