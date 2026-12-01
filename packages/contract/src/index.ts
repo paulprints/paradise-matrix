@@ -283,6 +283,13 @@ export interface TpoResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Live ticks (GET /api/ticks, a text/event-stream of these)
+// ---------------------------------------------------------------------------
+
+/** One second of trading in a stock during its session: unix seconds, OHLCV. Only the forming candle uses it. */
+export interface LiveTick { sym: string; s: number; e: number; o: number; h: number; l: number; c: number; v: number }
+
+// ---------------------------------------------------------------------------
 // Drawings (per member, per instrument)
 // ---------------------------------------------------------------------------
 

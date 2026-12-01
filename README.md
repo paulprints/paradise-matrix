@@ -51,6 +51,7 @@ npm run verify:live -w apps/server     # on a machine that can reach Yahoo: live
 git pull && npm ci && npm run build -w apps/server
 # apps/server/.env (exactly ".env", not ".env.txt"): NODE_ENV=production, PORT, JWT_SECRET (32+ chars),
 # DATABASE_PATH -> a copy of v1's app.db kept OUTSIDE the repo, DATA_PROVIDERS=yahoo
+# MASSIVE_API_KEY for live stock ticks (one connection per key: only this server may use it)
 cd apps/server                     # PM2 uses this as the working directory, which is where .env is read
 pm2 start dist/server.js --name paradise-v2
 pm2 logs paradise-v2               # first line must be "[config] loaded …\.env"

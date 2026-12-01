@@ -1,4 +1,4 @@
-import type { ChartRequest, ChartResponse, Drawing, DrawingsResponse, LevelsRequest, LevelsResponse, LoginResponse, LinkAccess, MemberRole, ShareConfig, ShareInfo, ShareMember, ShareOpenResponse, User, TpoRequest, TpoResponse } from '@paradise/contract';
+import type { LiveTick, ChartRequest, ChartResponse, Drawing, DrawingsResponse, LevelsRequest, LevelsResponse, LoginResponse, LinkAccess, MemberRole, ShareConfig, ShareInfo, ShareMember, ShareOpenResponse, User, TpoRequest, TpoResponse } from '@paradise/contract';
 
 export const API_ORIGIN: string | undefined = import.meta.env.VITE_API_URL || undefined;
 const BASE = `${(API_ORIGIN ?? '').replace(/\/+$/, '')}/api`;
@@ -40,7 +40,33 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return data as T;
 }
 
+/**
+ * Follow live ticks for a stock until the stream ends or `signal` aborts. Read with fetch
+ * (not EventSource) so the token travels in the header, never the URL.
+ * Resolves false when there is no live feed for the symbol, true when the stream ended.
+ */
+async function followTicks(symbol: string, onTick: (t: LiveTick) => void, signal: AbortSignal): Promise<boolean> {
+  const token = tokenStore.get();
+  const res = await fetch(`${BASE}/ticks?symbol=${encodeURIComponent(symbol)}`, { signal, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (res.status === 204) return false;
+  if (!res.ok || !res.body) throw new ApiError(res.status, `Live prices unavailable (${res.status})`);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return true;
+    buf += value;
+    let cut: number;
+    while ((cut = buf.indexOf('\n\n')) >= 0) {
+      const event = buf.slice(0, cut);
+      buf = buf.slice(cut + 2);
+      for (const line of event.split('\n')) if (line.startsWith('data: ')) onTick(JSON.parse(line.slice(6)) as LiveTick);
+    }
+  }
+}
+
 export const api = {
+  ticks: followTicks,
   async login(username: string, password: string): Promise<User> {
     const r = await request<LoginResponse>('POST', '/auth/login', { username, password });
     tokenStore.set(r.token);
