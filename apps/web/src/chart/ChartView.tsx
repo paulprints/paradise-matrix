@@ -70,6 +70,7 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
   const box = useRef<HTMLDivElement>(null);
   const h = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; model: RenderModel; heat: HeatLayer; levels: LevelsLayer; tpo: TpoLayer } | null>(null);
   const shown = useRef<{ symbol: string; tf: string; first: number; times: number[] } | null>(null);
+  const segsShown = useRef<{ segments: unknown; groups: unknown }>({ segments: null, groups: null });
   const cb = useRef({ onInspect, onNeedMore });
   cb.current = { onInspect, onNeedMore };
   const [tip, setTip] = useState<{ x: number; y: number; hit: TpoHit } | null>(null);
@@ -102,7 +103,7 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
       if (!p.point || p.logical === undefined) return cb.current.onInspect(null);
       const price = series.coordinateToPrice(p.point.y);
       if (price === null) return cb.current.onInspect(null);
-      const iv = intervalAt(model.timeline, logicalToTime(model.times, model.span, p.logical));
+      const iv = intervalAt(model.timeline, logicalToTime(model.times, model.span, p.logical, model.timeline));
       const contributors: HeatRow['contributors'] = [];
       let score = 0;
       for (const idx of iv?.active ?? []) {
@@ -126,6 +127,7 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
       chart.remove();
       h.current = null;
       shown.current = null;
+      segsShown.current = { segments: null, groups: null };
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -195,8 +197,12 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     m.tz = tz;
     m.heat = heat;
     m.heatStyle = heatStyle;
-    const finest = state.frames[state.frames.length - 1];
-    m.setSegments(state.segments.filter((s) => groups.includes(s.key.group)), finest?.atr ?? null, !!sameSeries && !reducedMotion());
+    // A live tick changes only the candles: rebuilding levels and heat every second would be wasted work.
+    if (segsShown.current.segments !== state.segments || segsShown.current.groups !== groups) {
+      segsShown.current = { segments: state.segments, groups };
+      const finest = state.frames[state.frames.length - 1];
+      m.setSegments(state.segments.filter((s) => groups.includes(s.key.group)), finest?.atr ?? null, !!sameSeries && !reducedMotion());
+    }
     c.heat.invalidate();
     c.levels.invalidate();
   }, [state, groups, heat, heatStyle]);

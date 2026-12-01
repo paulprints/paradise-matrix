@@ -12,6 +12,7 @@ All routes except `/health` and `/api/auth/login` require `Authorization: Bearer
 | POST | `/api/levels` | `LevelsRequest` | `LevelsResponse` (ladder: current levels) |
 | POST | `/api/chart` | `ChartRequest` | `ChartResponse` (candles + level history) |
 | POST | `/api/tpo` | `TpoRequest` | `TpoResponse` (TPO / Market Profile chart) |
+| GET | `/api/ticks` | `?symbol` | `text/event-stream` of `LiveTick` (one `data:` line per second of trading in a stock's regular session, from Massive). 204 for futures, crypto, indices, or with no `MASSIVE_API_KEY`. Read it with fetch so the token stays in the header |
 | GET | `/api/drawings` | `?symbol` | `DrawingsResponse` (yours, for that instrument) |
 | PUT | `/api/drawings` | `{symbol, drawings, baseUpdatedAt?}` | `DrawingsResponse` (replaces the set). With `baseUpdatedAt` (the `updatedAt` you loaded; `null` if none), 409 `{error, details: DrawingsResponse}` if it was saved elsewhere since |
 | POST | `/api/shares` | `{title, config: ShareConfig, drawings, linkAccess?}` | 201 `{share}` (200 per owner) |
@@ -113,7 +114,7 @@ Owner changes arrive as `share {share, role}` (your role included, so a promotio
 
 ## Data
 
-Providers return `{t, o, h, l, c, v}` rows. Adjustment: **split-adjusted, not dividend-adjusted** for every provider (Yahoo chart `quote` arrays; data-server `auto_adjust=False`). Futures are unadjusted; continuous `=F` symbols are Yahoo's front month, and specific contracts are available (`NQZ26`). Normalisation drops malformed or off-calendar rows (with a warning, never silently) and merges duplicate rows in one period, keeping the latest (Yahoo's trailing "live" weekly/monthly row). If a D/W/M period is missing between two bars (the provider skipped it; holidays don't count), the frame warns, and levels whose five source bars or display bar span the hole are withheld rather than drawn a period late.
+Providers return `{t, o, h, l, c, v}` rows. Adjustment: **split-adjusted, not dividend-adjusted** for every provider (Yahoo chart `quote` arrays; data-server `auto_adjust=False`). Futures are unadjusted; continuous `=F` symbols are Yahoo's front month, and specific contracts are available (`NQZ26`). Normalisation drops malformed or off-calendar rows, and intraday rows that start outside their session such as Yahoo's 16:00 ET closing stub (each with a warning, never silently) and merges duplicate rows in one period, keeping the latest (Yahoo's trailing "live" weekly/monthly row). If a D/W/M period is missing between two bars (the provider skipped it; holidays don't count), the frame warns, and levels whose five source bars or display bar span the hole are withheld rather than drawn a period late.
 
 **Yahoo's blank latest close.** After a session ends, Yahoo can publish the newest bar with open/high/low/volume but a blank close (observed 2026-10-16). When the response's session summary (`meta.regularMarketTime`) falls inside that exact bar, its `regularMarketPrice` becomes the close and the frame carries a warning saying so. Nothing else is ever filled in; any other incomplete row is dropped with a warning.
 
@@ -126,3 +127,5 @@ Cache TTL: 1m 10 s, 5m 15 s, 15m 30 s, 30m 45 s, 1H 60 s, D 2 min, W 5 min, M 10
 ## Engine arithmetic
 
 See `packages/engine/src/formulas.ts` (SECURE, server only) and `fixtures/audit-2026-09-23/AUDIT-README.md`. Any change to it must keep `packages/engine/test/golden.test.ts` passing unmodified.
+
+**Live ticks.** Only the chart's forming candle uses them: each second folds into its high, low and close, or starts the next intraday candle on the session grid. Yahoo stays the record: its refresh replaces the forming bar (its open wins; while ticks flow, the wider range and the newer close are kept), and levels never read ticks. Massive allows one stocks connection per key, so the server holds one connection shared by everyone and subscribes a symbol while someone watches it.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartResponse, LevelKey, LevelSegment } from '@paradise/contract';
 import { barIndexAt, barSpan, logicalToTime, timeToLogical } from '../src/chart/time.ts';
-import { applyChart, buildTimeline, intervalAt } from '../src/chart/state.ts';
+import { applyChart, applyTick, buildTimeline, intervalAt } from '../src/chart/state.ts';
 
 describe('time ↔ logical', () => {
   // three 5m bars, a gap (overnight), two more
@@ -24,6 +24,18 @@ describe('time ↔ logical', () => {
     for (const t of [0, 150, 299, 300, 10_000, 10_450, 11_000, 12_345, -600]) {
       expect(logicalToTime(times, 300, timeToLogical(times, 300, t))).toBeCloseTo(t, 6);
     }
+  });
+  it('in the future, closed hours collapse: the next session sits right after the last bar', () => {
+    // Last bar 10_300 (ends 10_600). Levels cover until 11_200, nothing overnight, then from 50_000 on.
+    const open = [{ from: 9_000, to: 11_200 }, { from: 50_000, to: 51_000 }];
+    expect(timeToLogical(times, 300, 11_200, open)).toBe(6.5);       // 600 s of today after the last bar
+    expect(timeToLogical(times, 300, 30_000, open)).toBe(6.5);       // overnight collapses to that edge
+    expect(timeToLogical(times, 300, 50_300, open)).toBe(7.5);       // next session continues straight on
+    expect(timeToLogical(times, 300, 51_600, open)).toBeCloseTo(4.5 + 2_200 / 300); // past the last window: linear again
+    for (const t of [10_450, 11_000, 50_100, 50_700, 52_000]) {
+      expect(logicalToTime(times, 300, timeToLogical(times, 300, t, open), open)).toBeCloseTo(t, 6);
+    }
+    expect(timeToLogical(times, 300, 30_000)).toBeCloseTo(4.5 + 19_400 / 300); // without windows: clock time, as before
   });
   it('barIndexAt and barSpan', () => {
     expect([barIndexAt(times, -1), barIndexAt(times, 0), barIndexAt(times, 9_999), barIndexAt(times, 99_999)]).toEqual([-1, 0, 2, 4]);
@@ -89,5 +101,59 @@ describe('coords — interpolation around whole-index-only conversion', () => {
     const none = { logicalToCoordinate: () => null, coordinateToLogical: () => null };
     expect(logicalToX(none, 1.5)).toBeNull();
     expect(xToLogical(none, 10)).toBeNull();
+  });
+});
+
+describe('live ticks on the forming candle', () => {
+  // 5m candles at 0, 300, 600 (QQQ); the last one is forming.
+  const base = () => applyChart(null, resp([], [0, 300, 600], null));
+  const tick = (s: number, c: number, sym = 'QQQ') => ({ sym, s, e: s + 1, o: c, h: c + 0.5, l: c - 0.5, c, v: 10 });
+
+  it('folds a second inside the forming bar into its high, low, close and volume', () => {
+    const s = applyTick(base(), tick(650, 3));
+    expect(s.bars).toHaveLength(3);
+    expect(s.bars[2]).toMatchObject({ t: 600, o: 1, h: 3.5, l: 1, c: 3, v: 10 });
+    expect(s.lastPrice?.price).toBe(3);
+    expect(s.lastPrice?.time).toBe(s.generatedAt); // a live price: the top bar can say Live
+  });
+  it('starts the next candle on the bar grid', () => {
+    const s = applyTick(base(), tick(1_000, 2));
+    expect(s.bars.map((b) => b.t)).toEqual([0, 300, 600, 900]);
+    expect(s.bars[3]).toMatchObject({ o: 2, c: 2, complete: false });
+  });
+  it('ignores another symbol and anything older than the forming bar', () => {
+    const b = base();
+    expect(applyTick(b, tick(650, 3, 'SPY'))).toBe(b);
+    expect(applyTick(b, tick(100, 3))).toBe(b);
+  });
+  it('leaves the levels alone, so the chart redraws only the candles', () => {
+    const b = base();
+    expect(applyTick(b, tick(650, 3)).segments).toBe(b.segments);
+  });
+  it('a refresh that does not have a tick-started bar yet keeps it', () => {
+    const live = applyTick(base(), tick(1_000, 2)); // bars 0, 300, 600, 900 (900 from the tick)
+    const next = applyChart(live, resp([], [600], 600)); // the provider only has up to 600 so far
+    expect(next.bars.map((b) => b.t)).toEqual([0, 300, 600, 900]);
+  });
+});
+
+describe('refresh while ticks flow', () => {
+  const tick = (s: number, c: number) => ({ sym: 'QQQ', s, e: s + 1, o: c, h: c, l: c, c, v: 10 });
+  const at = (s: number) => new Date(s * 1000).toISOString();
+  it("merges the provider's forming bar instead of stepping it back", () => {
+    let st = applyChart(null, resp([], [0, 300, 600], null));
+    st = applyTick(st, tick(650, 5)); // high 5, close 5
+    st = applyTick(st, tick(660, 0.5)); // low 0.5, close 0.5
+    // The provider's copy is older: no 5 high, no 0.5 low, close 2, but its open is the record.
+    const r = { ...resp([], [], 600), generatedAt: at(665), bars: [{ t: 600, o: 1.2, h: 2, l: 0.9, c: 2, v: 5, complete: false }] };
+    const next = applyChart(st, r);
+    expect(next.bars.at(-1)).toMatchObject({ t: 600, o: 1.2, h: 5, l: 0.5, c: 0.5 });
+    expect(next.lastPrice?.price).toBe(0.5);
+  });
+  it('takes the provider as is once ticks have stopped', () => {
+    let st = applyChart(null, resp([], [0, 300, 600], null));
+    st = applyTick(st, tick(650, 5));
+    const r = { ...resp([], [], 600), generatedAt: at(650 + 60), bars: [{ t: 600, o: 1.2, h: 2, l: 0.9, c: 2, v: 5, complete: false }] };
+    expect(applyChart(st, r).bars.at(-1)).toMatchObject({ h: 2, c: 2 });
   });
 });

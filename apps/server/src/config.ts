@@ -11,6 +11,9 @@ export interface Config {
   externalDataUrl: string | null;
   externalApiKey: string | null;
   trustProxy: number;
+  /** Massive key for live stock ticks; null = no live ticks (charts still refresh from Yahoo). */
+  massiveApiKey: string | null;
+  massiveStreamUrl: string | null;
 }
 
 export class ConfigError extends Error {}
@@ -41,5 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     externalDataUrl,
     externalApiKey: env.EXTERNAL_API_KEY?.trim() || null,
     trustProxy: Number(env.TRUST_PROXY ?? 1),
+    massiveApiKey: env.MASSIVE_API_KEY?.trim() || null,
+    massiveStreamUrl: env.MASSIVE_STREAM_URL?.trim() || null,
   };
 }

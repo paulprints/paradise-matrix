@@ -46,7 +46,7 @@ const sane = (r: RawBar) => r.h >= r.l && r.h >= Math.min(r.o, r.c) && r.l <= Ma
 
 export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: ExchangeCalendar, now: number): NormalizeResult {
   const warnings: string[] = [];
-  let dropped = 0;
+  let dropped = 0, offSession = 0;
   const byKey = new Map<string, { r: RawBar; start: number; end: number; key: string }>();
 
   for (const r of [...raw].sort((a, b) => a.t - b.t)) {
@@ -59,16 +59,27 @@ export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: Exchan
       ({ start, end } = b);
     } else {
       const span = INTRADAY_SECONDS[tf]!;
-      start = r.t;
+      const date = cal.sessionDateOf(r.t), open = cal.sessionOpen(date), sessionEnd = cal.sessionClose(date);
+      // A row outside its session (Yahoo's 16:00 ET closing stub) is no session bar, and its window would run past the close.
+      if (r.t >= sessionEnd || r.t < open) { dropped++; offSession++; continue; }
+      // On the session's bar grid: Yahoo's trailing live-quote row is stamped "now" (e.g. 18:58 on a 5m chart).
+      start = open + Math.floor((r.t - open) / span) * span;
       key = String(start);
-      const sessionEnd = cal.sessionClose(cal.sessionDateOf(start));
-      end = Math.min(start + span, sessionEnd > start ? sessionEnd : start + span);
+      end = Math.min(start + span, sessionEnd);
+      const prev = byKey.get(key);
+      if (prev && r.t > prev.r.t) {
+        // A later tick inside an existing bar: extend that bar instead of replacing it with a flat one-price row.
+        const p = prev.r;
+        byKey.set(key, { ...prev, r: { ...p, h: Math.max(p.h, r.h), l: Math.min(p.l, r.l), c: r.c, v: p.v + r.v } });
+        continue;
+      }
     }
-    // Two rows in one period (e.g. a provider's trailing "live" row): keep the later one.
+    // Two rows in one period (D/W/M: a provider's trailing "live" row is the whole period so far): keep the later one.
     const prev = byKey.get(key);
     if (!prev || r.t >= prev.r.t) byKey.set(key, { r, start, end, key });
   }
-  if (dropped) warnings.push(`${dropped} malformed or off-calendar ${tf} row(s) dropped`);
+  if (dropped > offSession) warnings.push(`${dropped - offSession} malformed or off-calendar ${tf} row(s) dropped`);
+  if (offSession) warnings.push(`${offSession} ${tf} row(s) outside the session dropped (the provider's closing stubs)`);
   for (const { r, key } of byKey.values()) if (r.note) warnings.push(`${tf} ${periodLabel(tf, key, cal, r.t)}: ${r.note}`);
 
   const grace = graceFor(tf);

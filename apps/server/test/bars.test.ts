@@ -125,3 +125,22 @@ describe('skipped periods', () => {
     expect(crossesGap(gaps, 14, 1)).toBe(false); // reads 10–14, all consecutive
   });
 });
+
+describe('normalizeBars — intraday', () => {
+  it("folds Yahoo's live-quote row (stamped now, one price, no volume) into the bar it falls in", () => {
+    const bar = { t: at('2026-12-01T18:55:00Z'), o: 738.95, h: 739.08, l: 738.8, c: 738.85, v: 117_572 };
+    const quote = { t: at('2026-12-01T18:58:00Z'), o: 738.73, h: 738.73, l: 738.73, c: 738.73, v: 0 };
+    const r = normalizeBars([bar, quote], '5m', XNYS, at('2026-12-01T18:58:30Z'));
+    expect(r.bars).toHaveLength(1);
+    expect(r.bars[0]).toMatchObject({ t: bar.t, o: 738.95, h: 739.08, l: 738.73, c: 738.73, v: 117_572 });
+  });
+  it('a quote that opens a new bar starts it on the grid', () => {
+    const r = normalizeBars([row('2026-12-01T18:55:00Z'), { ...row('2026-12-01T19:01:00Z', 101), v: 0 }], '5m', XNYS, at('2026-12-01T19:01:30Z'));
+    expect(r.bars.map((b) => new Date(b.t * 1000).toISOString().slice(11, 16))).toEqual(['18:55', '19:00']);
+  });
+  it('drops a stub row at the close (Yahoo 16:00 ET bar) with a warning', () => {
+    const r = normalizeBars([row('2026-09-08T19:45:00Z'), row('2026-09-08T20:00:00Z')], '15m', XNYS, at('2026-09-09T00:00:00Z'));
+    expect(r.bars.map((b) => new Date(b.t * 1000).toISOString().slice(11, 16))).toEqual(['19:45']);
+    expect(r.warnings).toEqual(["1 15m row(s) outside the session dropped (the provider's closing stubs)"]);
+  });
+});
