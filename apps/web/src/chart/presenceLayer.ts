@@ -1,4 +1,4 @@
-/** Other members' cursors on a shared chart: a pointer in their colour with their name beside it. */
+/** Other members' cursors on a shared chart: a pointer in their color with their name beside it. */
 import type { IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive, SeriesAttachedParameter, Time } from 'lightweight-charts';
 import type { Anchor } from '@paradise/contract';
 import { approach, reducedMotion } from '../lib/motion.ts';
@@ -66,7 +66,7 @@ export class PresenceLayer implements ISeriesPrimitive<Time> {
         moving ||= pt.moving;
         if (pt.x < -20 || pt.y < -20 || pt.x > mediaSize.width + 20 || pt.y > mediaSize.height + 20) continue;
         const { x, y } = pt;
-        // Pointer: a small arrow with a plate-coloured outline so it reads over candles and heat.
+        // Pointer: a small arrow with a plate-colored outline so it reads over candles and heat.
         ctx.beginPath();
         ctx.moveTo(x, y); ctx.lineTo(x, y + 14); ctx.lineTo(x + 4, y + 10.5); ctx.lineTo(x + 9.5, y + 11); ctx.closePath();
         ctx.fillStyle = c.color;

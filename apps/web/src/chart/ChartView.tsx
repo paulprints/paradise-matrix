@@ -32,7 +32,7 @@ interface Props {
   onReady?: (h: ChartHandles | null) => void;
   /** TPO profiles to draw (null = off). */
   tpo?: { data: TpoResponse | null; settings: TpoSettings } | null;
-  /** The member's own candle colours (unset parts follow the theme). */
+  /** The member's own candle colors (unset parts follow the theme). */
   candles?: CandleColors;
 }
 
@@ -141,7 +141,7 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     c.tpo.invalidate();
   }, [theme]);
 
-  // TPO profiles; candles in the member's colours, or hidden (transparent) so the TPO letters read cleanly.
+  // TPO profiles; candles in the member's colors, or hidden (transparent) so the TPO letters read cleanly.
   useEffect(() => { h.current?.tpo.set(tpo?.data ?? null, tpo?.settings ?? DEFAULT_TPO); }, [tpo?.data, tpo?.settings]);
   const hideCandles = !!tpo?.settings.hideCandles;
   useEffect(() => {

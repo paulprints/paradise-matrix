@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { TIMEFRAMES, type BarRef, type LevelGroup, type Timeframe, type User } from '@paradise/contract';
 import type { ViewState } from '../lib/view.ts';
+import { liveText } from '../lib/format.ts';
 import { TPO_BLOCKS } from '@paradise/contract';
 import type { TpoSettings } from '../lib/tpo.ts';
 import { CANDLE_PARTS, candleColors, type CandleColors } from '../lib/candles.ts';
@@ -16,6 +17,8 @@ interface Props {
   onAdmin: () => void;
   onSignOut: () => void;
   loading: boolean;
+  /** The newest data: its time, when the server answered (equal while the bar is still forming), and the instrument's time zone. */
+  last: { time: string; generatedAt: string; tz: string } | null;
   /** On a shared chart the instrument is fixed. */
   symbolLocked?: boolean;
   /** Extra controls before the account menu (the Share menu). */
@@ -54,7 +57,7 @@ export function Popover({ label, children, wide, onOpen, className }: { label: R
   );
 }
 
-export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, symbolLocked, share, tpo, setTpo, candles, setCandles }: Props) {
+export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, last, symbolLocked, share, tpo, setTpo, candles, setCandles }: Props) {
   const [symbol, setSymbol] = useState(view.symbol);
   useEffect(() => setSymbol(view.symbol), [view.symbol]);
 
@@ -105,10 +108,10 @@ export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, 
           onChange={(e) => goto(Number(e.target.value))} disabled={!anchors.length}
         />
         <button className="btn quiet" onClick={() => goto(idx - 1)} disabled={idx < 0} aria-label="One bar forward">›</button>
-        <span className={`stamp ${stamp ? 'past' : ''}`}>{stamp ? `As of ${stamp} close` : loading ? 'Live, updating' : 'Live'}</span>
+        <span className={`stamp ${stamp ? 'past' : ''}`}>{stamp ? `As of ${stamp} close` : liveText(last, loading)}</span>
         {stamp && <button className="btn quiet" onClick={() => goto(-1)}>Back to live</button>}
       </div>}
-      {view.view === 'chart' && <span className="stamp muted">{loading ? 'Live, updating' : 'Live'}</span>}
+      {view.view === 'chart' && <span className="stamp muted">{liveText(last, loading)}</span>}
       <div className="spacer" />
       {share}
       <Popover label="Options">
@@ -221,11 +224,11 @@ function TpoMenu({ on, setOn, s, set }: { on: boolean; setOn: (on: boolean) => v
       <h4>Peaks and valleys</h4>
       {seg('Peaks and valleys', s.peaksValleys, [['off', 'Off'], ['both', 'Both'], ['peaks', 'Peaks'], ['valleys', 'Valleys']], (peaksValleys) => set({ peaksValleys }))}
       {s.peaksValleys !== 'off' && num('Sensitivity (rows each side)', s.pvSensitivity, 1, 20, (pvSensitivity) => set({ pvSensitivity }))}
-      <h4>Colour</h4>
-      {check('sessionColors', 'Colour each session differently')}
+      <h4>Color</h4>
+      {check('sessionColors', 'Color each session differently')}
       {check('highlightEnds', 'Highlight first and last letter')}
-      {check('customColors', 'Custom early → late colours')}
-      {s.customColors && <div className="row">{s.colors.map((c, i) => <input key={i} type="color" value={c} aria-label={`Colour ${i + 1} (${['earliest', 'second', 'third', 'latest'][i]})`}
+      {check('customColors', 'Custom early → late colors')}
+      {s.customColors && <div className="row">{s.colors.map((c, i) => <input key={i} type="color" value={c} aria-label={`Color ${i + 1} (${['earliest', 'second', 'third', 'latest'][i]})`}
         onChange={(e) => { const colors = [...s.colors] as TpoSettings['colors']; colors[i] = e.target.value; set({ colors }); }} />)}</div>}
       <h4>Hover</h4>
       {check('hover', 'Show hover inspector')}
@@ -234,7 +237,7 @@ function TpoMenu({ on, setOn, s, set }: { on: boolean; setOn: (on: boolean) => v
   );
 }
 
-/** Body, border and wick colours for up and down candles; unset parts follow the theme. */
+/** Body, border and wick colors for up and down candles; unset parts follow the theme. */
 function CandleColorsPicker({ candles, setCandles }: { candles: CandleColors; setCandles: (c: CandleColors) => void }) {
   const shown = candleColors(readPalette(), candles);
   return (

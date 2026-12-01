@@ -4,8 +4,8 @@
  *
  * Two styles over the same values:
  *   halftone — ink dots sized by intensity (8 radius buckets → 8 fills)
- *   matrix   — the v1 colour scale as solid cells; low confluence fades toward
- *              transparent so candles stay readable (32 colour buckets → 32 fills)
+ *   matrix   — the v1 color scale as solid cells; low confluence fades toward
+ *              transparent so candles stay readable (32 color buckets → 32 fills)
  */
 import type { IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive, SeriesAttachedParameter, Time } from 'lightweight-charts';
 import { contribution, viridisCss } from '../lib/heat.ts';

@@ -7,7 +7,7 @@ describe('TPO presentation', () => {
   it('letters run A–Z, a–z, then repeat', () => {
     expect([0, 25, 26, 51, 52].map(tpoLetter)).toEqual(['A', 'Z', 'a', 'z', 'A']);
   });
-  it('colours run from the first stop to the last, quantised', () => {
+  it('colors run from the first stop to the last, quantised', () => {
     expect(rampColor(['#000000', '#ffffff'], 0)).toBe('rgb(0, 0, 0)');
     expect(rampColor(['#000000', '#ffffff'], 1)).toBe('rgb(255, 255, 255)');
     expect(rampColor(['#000000', '#ffffff'], 0.51)).toBe(rampColor(['#000000', '#ffffff'], 0.52));

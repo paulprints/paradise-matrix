@@ -13,7 +13,7 @@ export interface TpoSettings {
   vaMethod: 'two' | 'one';
   ibMinutes: number;
   display: 'blocks+letters' | 'letters' | 'blocks';
-  /** Letters outside the value area: one flat colour (true) or faded (false). */
+  /** Letters outside the value area: one flat color (true) or faded (false). */
   outsideVaFlat: boolean;
   poc: boolean;
   va: boolean;
@@ -49,11 +49,11 @@ export interface TpoSettings {
   peaksValleys: 'off' | 'both' | 'peaks' | 'valleys';
   /** Rows compared on each side to find a peak or valley. */
   pvSensitivity: number;
-  /** First and last letter of each profile coloured. */
+  /** First and last letter of each profile colored. */
   highlightEnds: boolean;
-  /** Each profile in one of four cycling colours instead of early → late. */
+  /** Each profile in one of four cycling colors instead of early → late. */
   sessionColors: boolean;
-  /** Own early → late colours instead of the theme's. */
+  /** Own early → late colors instead of the theme's. */
   customColors: boolean;
   colors: [string, string, string, string];
   hover: boolean;
@@ -72,7 +72,7 @@ export const DEFAULT_TPO: TpoSettings = {
   hover: true, hoverStats: false,
 };
 
-/** OpenMarket's defaults for the colours that have no theme equivalent. */
+/** OpenMarket's defaults for the colors that have no theme equivalent. */
 export const TPO_COLORS = {
   sessions: ['#4f8cff', '#22c39b', '#f2a33c', '#a06bff'],
   start: '#3b82f6', end: '#eb1d4e', peak: '#42a5f5', valley: '#ab47bc', midpoint: '#9e9e9e',
@@ -103,7 +103,7 @@ export const tpoLetter = (i: number) => {
   return String.fromCharCode(n < 26 ? 65 + n : 97 + n - 26);
 };
 
-/** Position 0..1 of period i in a session of n periods (early → late colour). */
+/** Position 0..1 of period i in a session of n periods (early → late color). */
 export const periodPosition = (i: number, n: number) => (n > 1 ? i / (n - 1) : 0);
 
 /**

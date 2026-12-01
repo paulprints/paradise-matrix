@@ -1,5 +1,5 @@
 /**
- * Candle colours, like TradingView's Symbol settings: body, border and wick, each
+ * Candle colors, like TradingView's Symbol settings: body, border and wick, each
  * for up and down candles. Kept per browser; anything not set follows the theme.
  */
 import type { Palette } from '../chart/theme.ts';
@@ -12,7 +12,7 @@ export const CANDLE_PARTS = [
 export type CandleKey = (typeof CANDLE_PARTS)[number][1 | 2];
 export type CandleColors = Partial<Record<CandleKey, string>>;
 
-/** The theme's candles, with the member's own colours on top. */
+/** The theme's candles, with the member's own colors on top. */
 export const candleColors = (P: Palette, own: CandleColors = {}): Record<CandleKey, string> => ({
   upColor: P.plate, borderUpColor: P.paper, wickUpColor: P.paper,
   downColor: P.alert, borderDownColor: P.alert, wickDownColor: P.alert,

@@ -14,15 +14,15 @@ import type { Level, Timeframe } from '@paradise/contract';
 
 export const HEAT_VERSION = 'heat@1';
 
-/** halftone: ink dots sized by intensity. matrix: the v1 colour scale as solid cells. */
+/** halftone: ink dots sized by intensity. matrix: the v1 color scale as solid cells. */
 export type HeatStyle = 'halftone' | 'matrix';
 
-/** The v1 "Energy Matrix" colour stops (viridis): purple (void) → blue → teal → lime → yellow (terminal). */
+/** The v1 "Energy Matrix" color stops (viridis): purple (void) → blue → teal → lime → yellow (terminal). */
 export const VIRIDIS: ReadonlyArray<readonly [pos: number, r: number, g: number, b: number]> = [
   [0, 68, 1, 84], [0.25, 59, 82, 139], [0.5, 33, 145, 140], [0.75, 94, 201, 98], [1, 253, 231, 37],
 ];
 
-/** Colour for intensity t ∈ [0, 1] as [r, g, b]. */
+/** Color for intensity t ∈ [0, 1] as [r, g, b]. */
 export function viridis(t: number): [number, number, number] {
   const x = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0));
   for (let i = 0; i < VIRIDIS.length - 1; i++) {
