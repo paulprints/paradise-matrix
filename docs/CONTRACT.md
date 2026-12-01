@@ -12,6 +12,7 @@ All routes except `/health` and `/api/auth/login` require `Authorization: Bearer
 | POST | `/api/levels` | `LevelsRequest` | `LevelsResponse` (ladder: current levels) |
 | POST | `/api/chart` | `ChartRequest` | `ChartResponse` (candles + level history) |
 | POST | `/api/tpo` | `TpoRequest` | `TpoResponse` (TPO / Market Profile chart) |
+| GET | `/api/ticks` | `?symbol` | `text/event-stream` of `LiveTick` (one `data:` line per second of trading in a stock's regular session, from Massive). 204 for futures, crypto, indices, or with no `MASSIVE_API_KEY`. Read it with fetch so the token stays in the header |
 | GET | `/api/drawings` | `?symbol` | `DrawingsResponse` (yours, for that instrument) |
 | PUT | `/api/drawings` | `{symbol, drawings, baseUpdatedAt?}` | `DrawingsResponse` (replaces the set). With `baseUpdatedAt` (the `updatedAt` you loaded; `null` if none), 409 `{error, details: DrawingsResponse}` if it was saved elsewhere since |
 | POST | `/api/shares` | `{title, config: ShareConfig, drawings, linkAccess?}` | 201 `{share}` (200 per owner) |
@@ -126,3 +127,5 @@ Cache TTL: 1m 10 s, 5m 15 s, 15m 30 s, 30m 45 s, 1H 60 s, D 2 min, W 5 min, M 10
 ## Engine arithmetic
 
 See `packages/engine/src/formulas.ts` (SECURE, server only) and `fixtures/audit-2026-09-23/AUDIT-README.md`. Any change to it must keep `packages/engine/test/golden.test.ts` passing unmodified.
+
+**Live ticks.** Only the chart's forming candle uses them: each second folds into its high, low and close, or starts the next intraday candle on the session grid. Yahoo stays the record: its refresh replaces the forming bar (its open wins; while ticks flow, the wider range and the newer close are kept), and levels never read ticks. Massive allows one stocks connection per key, so the server holds one connection shared by everyone and subscribes a symbol while someone watches it.
