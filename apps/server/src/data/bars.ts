@@ -59,14 +59,22 @@ export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: Exchan
       ({ start, end } = b);
     } else {
       const span = INTRADAY_SECONDS[tf]!;
-      start = r.t;
-      key = String(start);
-      const date = cal.sessionDateOf(start), sessionEnd = cal.sessionClose(date);
+      const date = cal.sessionDateOf(r.t), open = cal.sessionOpen(date), sessionEnd = cal.sessionClose(date);
       // A row outside its session (Yahoo's 16:00 ET closing stub) is no session bar, and its window would run past the close.
-      if (start >= sessionEnd || start < cal.sessionOpen(date)) { dropped++; offSession++; continue; }
+      if (r.t >= sessionEnd || r.t < open) { dropped++; offSession++; continue; }
+      // On the session's bar grid: Yahoo's trailing live-quote row is stamped "now" (e.g. 18:58 on a 5m chart).
+      start = open + Math.floor((r.t - open) / span) * span;
+      key = String(start);
       end = Math.min(start + span, sessionEnd);
+      const prev = byKey.get(key);
+      if (prev && r.t > prev.r.t) {
+        // A later tick inside an existing bar: extend that bar instead of replacing it with a flat one-price row.
+        const p = prev.r;
+        byKey.set(key, { ...prev, r: { ...p, h: Math.max(p.h, r.h), l: Math.min(p.l, r.l), c: r.c, v: p.v + r.v } });
+        continue;
+      }
     }
-    // Two rows in one period (e.g. a provider's trailing "live" row): keep the later one.
+    // Two rows in one period (D/W/M: a provider's trailing "live" row is the whole period so far): keep the later one.
     const prev = byKey.get(key);
     if (!prev || r.t >= prev.r.t) byKey.set(key, { r, start, end, key });
   }
