@@ -1,6 +1,6 @@
 /**
  * TPO chart: each session's profile drawn in that session's own time span —
- * one cell per letter period per price row, coloured early → late, with POC,
+ * one cell per letter period per price row, colored early → late, with POC,
  * value area, initial balance, single prints, poor extremes, naked levels
  * (lines that run on until price trades back to them), prior-session levels,
  * developing POC/VA trails, peaks and valleys. Hover hit-testing for the inspector.
@@ -21,7 +21,7 @@ const CELL_MAX = 11;
 const COLOR_STEPS = 16;
 const LETTER_MIN = { w: 6, h: 8 };
 
-/** Early → late letter colours, from the theme. */
+/** Early → late letter colors, from the theme. */
 export const periodStops = (P: Palette) => [P.sky, P.ink, P.seal, P.alert];
 
 function hexRgb(hex: string): [number, number, number] | null {
@@ -31,7 +31,7 @@ function hexRgb(hex: string): [number, number, number] | null {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Colour at position f ∈ [0, 1] along the stops (quantised so cells can be batched by colour). */
+/** Color at position f ∈ [0, 1] along the stops (quantised so cells can be batched by color). */
 export function rampColor(stops: readonly string[], f: number): string {
   const q = Math.round(Math.min(1, Math.max(0, f)) * (COLOR_STEPS - 1)) / (COLOR_STEPS - 1);
   const x = q * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), u = x - i;
@@ -152,7 +152,7 @@ export class TpoLayer implements ISeriesPrimitive<Time> {
       if (a !== null && b !== null) { ctx.fillStyle = withAlpha(P.sky, 0.08); ctx.fillRect(xa, a, profEnd - xa, b - a); }
     }
 
-    // Cells, batched by colour.
+    // Cells, batched by color.
     const stops = s.customColors ? s.colors : periodStops(P);
     const flat = withAlpha(P.paperDim, 0.45);
     const batches = new Map<string, { alpha: number; path: Path2D }>();

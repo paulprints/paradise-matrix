@@ -25,7 +25,8 @@ import { loadCandles, saveCandles, type CandleColors } from './lib/candles.ts';
 
 type Theme = 'plate' | 'paper';
 const readTheme = (): Theme => { try { return localStorage.getItem('pp_theme') === 'paper' ? 'paper' : 'plate'; } catch { return 'plate'; } };
-const readDetails = (): boolean => { try { return localStorage.getItem('pp_details') !== '0'; } catch { return true; } };
+// Phones (the stacked layout, ≤ 900 px) always start with the panel closed: it would cover the chart.
+const readDetails = (): boolean => { try { return !matchMedia('(max-width: 900px)').matches && localStorage.getItem('pp_details') !== '0'; } catch { return true; } };
 const SAVE_LABEL: Record<SaveStatus, { label: string; warn?: boolean }> = { idle: { label: '' }, saving: { label: 'Saving' }, saved: { label: 'Saved' }, error: { label: 'Not saved', warn: true }, conflict: { label: 'Changed in another tab: reloaded', warn: true } };
 const LIVE_LABEL: Record<string, { label: string; warn?: boolean }> = { live: { label: 'Live' }, connecting: { label: 'Joining' }, offline: { label: 'Offline', warn: true }, ended: { label: 'Ended', warn: true } };
 
@@ -160,6 +161,7 @@ export function App() {
       <div>
         <TopBar
           view={view} setView={setView} anchors={ladder.data?.anchors ?? []} user={user} loading={loading}
+          last={(() => { const d = view.view === 'chart' ? chart.state : ladder.data; return d?.lastPrice ? { time: d.lastPrice.time, generatedAt: d.generatedAt, tz: d.instrument.timezone } : null; })()}
           theme={theme} onTheme={() => setTheme(theme === 'plate' ? 'paper' : 'plate')}
           onAdmin={() => setPage('members')} onSignOut={() => { api.logout(); setUser(null); }}
           symbolLocked={!!route}

@@ -56,7 +56,7 @@ import { viridis, VIRIDIS, VIRIDIS_GRADIENT } from '../src/lib/heat.ts';
 import { zoneBlocks } from '../src/components/Ladder.tsx';
 import { matrixAlpha } from '../src/chart/heatLayer.ts';
 
-describe('matrix heat (v1 colour scale)', () => {
+describe('matrix heat (v1 color scale)', () => {
   it('hits the v1 stops exactly and clamps outside [0, 1]', () => {
     expect(viridis(0)).toEqual([68, 1, 84]);
     expect(viridis(0.5)).toEqual([33, 145, 140]);

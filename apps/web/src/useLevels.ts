@@ -19,6 +19,9 @@ export function useLevels(view: ViewState, enabled: boolean) {
 
   const key = JSON.stringify([view.symbol, view.timeframes, view.displacement, view.asOf, view.developing]);
 
+  // A new symbol: drop the old ladder and details at once (other changes keep the last result on screen).
+  useEffect(() => { setData(null); }, [view.symbol]);
+
   useEffect(() => {
     if (!enabled) return;
     const timer = setTimeout(async () => {

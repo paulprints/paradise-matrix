@@ -14,7 +14,7 @@ export function readPalette(el: Element = document.documentElement): Palette {
   };
 }
 
-/** Drawing colour names → palette. */
+/** Drawing color names → palette. */
 export const drawingColor = (p: Palette, c: string) => ({ paper: p.paper, ink: p.ink, seal: p.seal, alert: p.alert, sky: p.sky } as Record<string, string>)[c] ?? p.paper;
 
 export function withAlpha(hex: string, a: number): string {

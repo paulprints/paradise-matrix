@@ -47,3 +47,10 @@ export function formatTick(t: number, kind: number, tz: string): string {
 }
 
 export const TF_NAMES: Record<string, string> = { M: 'Monthly', W: 'Weekly', D: 'Daily', '1H': '1 hour', '30m': '30 min', '15m': '15 min', '5m': '5 min', '1m': '1 min' };
+
+/** "Live" only while the newest bar is still forming; otherwise when the data ends (market closed or feed behind). */
+export function liveText(last: { time: string; generatedAt: string; tz: string } | null, loading: boolean): string {
+  if (!last) return loading ? 'Loading…' : '';
+  if (last.time === last.generatedAt) return loading ? 'Live, updating' : 'Live';
+  return `Last data ${formatBarTime(Date.parse(last.time) / 1000, '1m', last.tz)}`;
+}

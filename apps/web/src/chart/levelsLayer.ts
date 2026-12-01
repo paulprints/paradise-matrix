@@ -1,6 +1,6 @@
 /**
  * Level segments: each level drawn across exactly the bars it was valid for.
- * Width encodes timeframe (M thickest), colour encodes group, dashes mark
+ * Width encodes timeframe (M thickest), color encodes group, dashes mark
  * developing levels, dots mark Market Profile. Current levels get labels at
  * the right edge (collision-resolved, priority-thinned like the ladder).
  */

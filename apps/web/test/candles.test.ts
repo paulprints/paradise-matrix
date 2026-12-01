@@ -4,7 +4,7 @@ import type { Palette } from '../src/chart/theme.ts';
 
 const P = { plate: '#000000', paper: '#ffffff', alert: '#ff0000' } as Palette;
 
-describe('candle colours', () => {
+describe('candle colors', () => {
   it('follow the theme until the member sets a part', () => {
     expect(candleColors(P)).toMatchObject({ upColor: '#000000', wickUpColor: '#ffffff', downColor: '#ff0000' });
     expect(candleColors(P, { upColor: '#22ab94' })).toMatchObject({ upColor: '#22ab94', wickUpColor: '#ffffff' });

@@ -24,6 +24,9 @@ export function useChart(view: ViewState, enabled: boolean) {
     developing: view.developing, bars: history, ...(since !== undefined ? { since } : {}),
   });
 
+  // A new symbol: drop the old chart and details at once rather than showing them until the new data lands.
+  useEffect(() => { setState(null); }, [view.symbol]);
+
   useEffect(() => {
     if (!enabled) return;
     const ctrl = new AbortController();

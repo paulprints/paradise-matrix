@@ -44,9 +44,9 @@ export function ToolRail(p: Props) {
           <button key={t} className="rail-btn" aria-pressed={p.tool === t} title={NAMES[t]} aria-label={NAMES[t]} onClick={() => p.setTool(t)}>{ICONS[t]}</button>
         ))}
       </div>
-      <div className="rail-group" role="group" aria-label="Colour">
+      <div className="rail-group" role="group" aria-label="Color">
         {DRAWING_COLORS.map((c) => (
-          <button key={c} className="swatch-btn" aria-pressed={p.color === c} title={`Colour: ${c}`} aria-label={`Colour ${c}`} onClick={() => p.setColor(c)}>
+          <button key={c} className="swatch-btn" aria-pressed={p.color === c} title={`Color: ${c}`} aria-label={`Color ${c}`} onClick={() => p.setColor(c)}>
             <i style={{ background: COLOR_VARS[c] }} />
           </button>
         ))}
