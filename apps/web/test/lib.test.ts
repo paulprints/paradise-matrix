@@ -38,6 +38,12 @@ describe('view <-> URL', () => {
     expect(v.zoom).toBe(DEFAULT_VIEW.zoom);
     expect(v.asOf).toBeNull();
   });
+  it('carries option contracts in a link, in both symbol forms', () => {
+    for (const symbol of ['O:AAPL261218C00330000', 'AAPL 12/18/26 330C']) {
+      expect(parseView(serializeView({ ...DEFAULT_VIEW, symbol })).symbol).toBe(symbol);
+    }
+    expect(parseView(`?s=${'A'.repeat(33)}`).symbol).toBe('QQQ'); // longer than SYMBOL_MAX
+  });
 });
 
 describe('boundary: proprietary engine never ships to the browser', () => {

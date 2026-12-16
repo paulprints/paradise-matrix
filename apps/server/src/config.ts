@@ -14,6 +14,12 @@ export interface Config {
   /** Massive key for live stock ticks; null = no live ticks (charts still refresh from Yahoo). */
   massiveApiKey: string | null;
   massiveStreamUrl: string | null;
+  /**
+   * Live option ticks over Massive's options socket (a second connection, one per asset class is allowed).
+   * Off unless MASSIVE_OPTIONS_STREAM is on: the plan must include the options stream. Option *bars* only need the key.
+   */
+  massiveOptionsStream: boolean;
+  massiveOptionsStreamUrl: string | null;
 }
 
 export class ConfigError extends Error {}
@@ -46,5 +52,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: Number(env.TRUST_PROXY ?? 1),
     massiveApiKey: env.MASSIVE_API_KEY?.trim() || null,
     massiveStreamUrl: env.MASSIVE_STREAM_URL?.trim() || null,
+    massiveOptionsStream: /^(1|true|on|yes)$/i.test(env.MASSIVE_OPTIONS_STREAM?.trim() ?? ''),
+    massiveOptionsStreamUrl: env.MASSIVE_OPTIONS_STREAM_URL?.trim() || null,
   };
 }

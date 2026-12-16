@@ -48,6 +48,26 @@ export const XNYS: ExchangeCalendar = {
 };
 
 /**
+ * US listed options: NYSE days and holidays, 09:30–16:15 ET (13:15 on NYSE early-close days).
+ * Index options (SPX, NDX, RUT, VIX, XSP…) and the big ETF options (SPY, QQQ, IWM…) trade until
+ * 16:15; single-stock options stop at 16:00 and simply have no bars after it. One session for all
+ * contracts keeps that last quarter hour instead of dropping it; a daily bar then counts as complete
+ * 15 minutes later for single-stock options, which errs the safe way (later, never earlier).
+ * Trades outside these hours (index options' overnight session) are kept too: see normalizeBars.
+ */
+export const XNYS_OPTIONS: ExchangeCalendar = {
+  id: 'XNYS-OPTIONS',
+  fidelity: 'exact',
+  timezone: 'America/New_York',
+  session: 'US options 09:30–16:15 ET (index and ETF options trade to 16:15; single-stock options to 16:00)',
+  coveredYears: COVERED,
+  isTradingDay: XNYS.isTradingDay,
+  sessionOpen: XNYS.sessionOpen,
+  sessionClose: (ymd) => zonedToUnix(ymd, XNYS_EARLY.has(ymd) ? 13 : 16, 15, 'America/New_York'),
+  sessionDateOf: XNYS.sessionDateOf,
+};
+
+/**
  * CME equity-index futures, approximated: Globex 17:00 CT (prior day) → 16:00 CT.
  * NYSE holidays are treated as non-trading days (their abbreviated Globex
  * sessions are merged into the next day's bar by most charting templates).

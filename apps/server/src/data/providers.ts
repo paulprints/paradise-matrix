@@ -9,11 +9,20 @@
  */
 import type { Timeframe } from '@paradise/contract';
 import type { RawBar } from './bars.ts';
+import { monthKey, weekKey } from './calendar.ts';
+import { localYmd } from './time.ts';
+import { massiveClient } from './massive.ts';
 
 export interface Provider {
   readonly id: string;
   fetch(symbol: string, tf: Timeframe, signal?: AbortSignal): Promise<RawBar[]>;
+  /** Symbols this provider serves. Absent = every symbol. */
+  accepts?(symbol: string): boolean;
 }
+
+/** Option contracts arrive in Massive's form (O:AAPL261218C00330000). */
+export const isOptionSymbol = (symbol: string) => symbol.startsWith('O:');
+const notOption = (symbol: string) => !isOptionSymbol(symbol);
 
 export class ProviderError extends Error {
   constructor(readonly provider: string, message: string) { super(`${provider}: ${message}`); }
@@ -38,6 +47,7 @@ const YAHOO_PARAMS: Record<Timeframe, { interval: string; range: string }> = {
 export function yahooProvider(fetchImpl: FetchLike = fetch, base = 'https://query1.finance.yahoo.com'): Provider {
   return {
     id: 'yahoo',
+    accepts: notOption,
     async fetch(symbol, tf, signal) {
       const p = YAHOO_PARAMS[tf];
       const url = `${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${p.interval}&range=${p.range}&includePrePost=false&events=div%2Csplit`;
@@ -80,6 +90,7 @@ export function yahooProvider(fetchImpl: FetchLike = fetch, base = 'https://quer
 export function externalProvider(baseUrl: string, apiKey?: string, fetchImpl: FetchLike = fetch): Provider {
   return {
     id: 'external',
+    accepts: notOption,
     async fetch(symbol, tf, signal) {
       const url = new URL('/ohlc', baseUrl);
       url.searchParams.set('ticker', symbol);
@@ -101,6 +112,70 @@ export function externalProvider(baseUrl: string, apiKey?: string, fetchImpl: Fe
       return out;
     },
   };
+}
+
+/**
+ * Massive REST aggregates, for option contracts (O:AAPL261218C00330000) only; stocks keep their
+ * configured providers. The key travels ONLY in the Authorization header, never in a URL, a log
+ * line or an error message, and pagination is followed only on Massive's own host.
+ *
+ * Massive's own hour/week/month bars sit on the clock hour and on Sunday weeks, which do not match
+ * the session grid (09:30 hours, ISO weeks). So 1H is fetched as 30-minute rows (normalisation merges
+ * them onto the 09:30 grid) and W/M are built here from daily rows by NYSE trading date.
+ * Quiet minutes have no row; nothing is filled in.
+ */
+const MASSIVE_PLAN: Record<Timeframe, { mult: number; span: 'minute' | 'day'; days: number; group?: 'W' | 'M' }> = {
+  // Long enough to fill the chart's 5,000-bar scroll-back; Massive returns what the plan and the contract's life allow.
+  '1m': { mult: 1, span: 'minute', days: 30 },
+  '5m': { mult: 5, span: 'minute', days: 120 },
+  '15m': { mult: 15, span: 'minute', days: 240 },
+  '30m': { mult: 30, span: 'minute', days: 365 },
+  '1H': { mult: 30, span: 'minute', days: 730 },
+  D: { mult: 1, span: 'day', days: 1825 },
+  W: { mult: 1, span: 'day', days: 1825, group: 'W' },
+  M: { mult: 1, span: 'day', days: 3650, group: 'M' },
+};
+const MASSIVE_MAX_PAGES = 10;
+const OCC_EXPIRY = /^O:[A-Z][A-Z0-9]{0,5}(\d{2})(\d{2})(\d{2})[CP]\d{8}$/;
+
+export function massiveProvider(apiKey: string, fetchImpl: FetchLike = fetch, base = 'https://api.massive.com', clock: () => number = () => Date.now()): Provider {
+  const client = massiveClient(apiKey, fetchImpl, base);
+  return {
+    id: 'massive',
+    accepts: isOptionSymbol,
+    async fetch(symbol, tf, signal) {
+      if (!isOptionSymbol(symbol)) throw new ProviderError('massive', `serves option contracts only, not ${symbol}`);
+      const plan = MASSIVE_PLAN[tf];
+      // An expired contract has no data after its expiry: end the window there so it still charts.
+      const e = OCC_EXPIRY.exec(symbol);
+      const expiryEnd = e ? Date.parse(`20${e[1]}-${e[2]}-${e[3]}T23:59:59Z`) + 5 * 3_600_000 : Infinity; // end of expiry day, ET
+      const to = Math.min(clock(), expiryEnd);
+      const from = to - plan.days * 86_400_000;
+      let results: any[];
+      try {
+        ({ results } = await client.getAll(`/v2/aggs/ticker/${encodeURIComponent(symbol)}/range/${plan.mult}/${plan.span}/${Math.floor(from)}/${Math.floor(to)}?adjusted=true&sort=asc&limit=50000`, MASSIVE_MAX_PAGES, signal));
+      } catch (err) {
+        // MassiveError messages are already scrubbed of the key.
+        throw new ProviderError('massive', `${(err as Error).message.replace(/^(HTTP \d+|ERROR|NOT_AUTHORIZED)/, `$1 for ${symbol} ${tf}`)}`);
+      }
+      // Massive stamps aggregates with their start in ms. Blank prices stay NaN so normalisation drops them WITH a warning.
+      const rows: RawBar[] = results.map((r) => ({ t: Math.floor(Number(r.t) / 1000), o: Number(r.o ?? NaN), h: Number(r.h ?? NaN), l: Number(r.l ?? NaN), c: Number(r.c ?? NaN), v: Number(r.v ?? 0) }));
+      return plan.group ? groupDaily(rows, plan.group) : rows;
+    },
+  };
+}
+
+/** Daily rows → ISO weeks / calendar months by NYSE trading date (first open, high, low, last close, summed volume). */
+function groupDaily(rows: readonly RawBar[], by: 'W' | 'M'): RawBar[] {
+  const out = new Map<string, RawBar>();
+  for (const r of [...rows].sort((a, b) => a.t - b.t)) {
+    if (![r.t, r.o, r.h, r.l, r.c].every(Number.isFinite)) continue;
+    const ymd = localYmd(r.t, 'America/New_York');
+    const key = by === 'W' ? weekKey(ymd) : monthKey(ymd);
+    const g = out.get(key);
+    out.set(key, g ? { ...g, h: Math.max(g.h, r.h), l: Math.min(g.l, r.l), c: r.c, v: g.v + r.v } : { ...r });
+  }
+  return [...out.values()];
 }
 
 /** Replays recorded rows; used by tests and offline demos. */

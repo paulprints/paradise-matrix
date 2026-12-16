@@ -390,3 +390,28 @@ a.btn.primary { color: var(--plate); }
 /* Copy confirmation: the button turns ink-green while it says "Copied". */
 .copy-link .btn { transition: color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out); }
 .copy-link .btn.copied { color: var(--ink); border-color: var(--ink); }
+
+/* Option chain (Chain popover beside the symbol box) */
+.pop-panel.pop-left { left: 0; right: auto; }
+.chain-panel { width: 340px; }
+.chain { display: grid; gap: 8px; }
+.chain-head { display: flex; gap: 8px; flex-wrap: wrap; }
+.chain-head .field input { width: 8ch; }
+.chain-price { font-size: var(--step--1); color: var(--paper-dim); }
+.chain-note { font-size: var(--step--1); color: var(--sage); }
+.chain-note.alert { color: var(--alert); }
+.chain-scroll { max-height: min(60vh, 460px); overflow-y: auto; border-top: 1px solid var(--rule); }
+.chain-table { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.chain-table th { position: sticky; top: 0; background: var(--plate-2); color: var(--sage); font-weight: 600; padding: 6px 4px; text-align: center; }
+.chain-table td { padding: 2px 4px; text-align: center; border-bottom: 1px solid var(--rule); }
+.chain-strike { font-weight: 700; }
+.chain-root { color: var(--paper-dim); }
+.chain-table tr.adjusted { opacity: 0.7; }
+.chain-table tr.itm-call td:first-child, .chain-table tr.itm-put td:last-child { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.chain-table tr.atm td { border-top: 1px solid var(--seal); border-bottom-color: var(--seal); }
+.chain-table tr.atm .chain-strike { color: var(--seal); }
+.chain-empty { color: var(--sage); }
+.chain-pick { background: none; border: 1px solid transparent; border-radius: var(--radius-s); color: var(--paper); padding: 2px 8px; cursor: pointer; font: inherit; }
+.chain-pick:hover, .chain-pick:focus-visible { border-color: var(--rule); background: var(--plate-3); }
+.chain-pick.on { border-color: var(--ink); color: var(--ink); }
+@media (max-width: 600px) { .chain-panel { width: auto; } }

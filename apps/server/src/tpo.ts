@@ -9,7 +9,7 @@ import type { Timeframe, TpoBlockSize, TpoProfile, TpoRequest, TpoResponse } fro
 import { buildTpo, defaultRowSize, TPO_VERSION } from '@paradise/engine';
 import { COMPLETION_GRACE_S, normalizeBars, type Bar } from './data/bars.ts';
 import { periodBounds, periodKeyOf, periodLabel, type ExchangeCalendar } from './data/calendar.ts';
-import { resolveInstrument } from './data/instruments.ts';
+import { publicInstrument, resolveInstrument } from './data/instruments.ts';
 import type { Market } from './data/market.ts';
 import { iso } from './data/time.ts';
 import { RequestError } from './levels.ts';
@@ -111,10 +111,7 @@ export async function computeTpo(req: TpoRequest, deps: TpoDeps): Promise<TpoRes
   }));
 
   return {
-    instrument: {
-      symbol: inst.symbol, root: inst.root, kind: inst.kind, tick: inst.tick, calendar: inst.calendar,
-      calendarFidelity: inst.calendarFidelity, timezone: inst.timezone, session: inst.session, adjustment: inst.adjustment,
-    },
+    instrument: publicInstrument(inst),
     generatedAt: iso(now),
     dataSource: set.provider,
     engineVersion: TPO_VERSION,
