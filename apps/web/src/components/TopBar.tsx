@@ -22,6 +22,8 @@ interface Props {
   last: { time: string; generatedAt: string; tz: string } | null;
   /** On a shared chart the instrument is fixed. */
   symbolLocked?: boolean;
+  /** The chart shows an option contract (its signal toggles appear in Options). */
+  optionChart?: boolean;
   /** Extra controls before the account menu (the Share menu). */
   share?: ReactNode;
   tpo: TpoSettings;
@@ -58,7 +60,7 @@ export function Popover({ label, children, wide, onOpen, className, panelClass }
   );
 }
 
-export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, last, symbolLocked, share, tpo, setTpo, candles, setCandles }: Props) {
+export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, last, symbolLocked, optionChart, share, tpo, setTpo, candles, setCandles }: Props) {
   const [symbol, setSymbol] = useState(view.symbol);
   useEffect(() => setSymbol(view.symbol), [view.symbol]);
 
@@ -129,6 +131,11 @@ export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, 
           </label>
         ))}
         <label className="toggle"><input type="checkbox" checked={view.developing} onChange={(e) => setView({ developing: e.target.checked })} disabled={!!view.asOf} />Developing levels (live only)</label>
+        {optionChart && view.view === 'chart' && <>
+          <h4>Signals (option charts)</h4>
+          <label className="toggle"><input type="checkbox" checked={view.sigCalls} onChange={(e) => setView({ sigCalls: e.target.checked })} />Buy Calls</label>
+          <label className="toggle"><input type="checkbox" checked={view.sigPuts} onChange={(e) => setView({ sigPuts: e.target.checked })} />Buy Puts</label>
+        </>}
         <h4>Heat</h4>
         <div className="seg" role="group" aria-label="Heat">
           <button aria-pressed={!view.heat} onClick={() => setView({ heat: false })}>Off</button>

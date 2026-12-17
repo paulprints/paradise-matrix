@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CandlestickSeries, createChart, CrosshairMode, type IChartApi, type ISeriesApi, type MouseEventParams, type Time, type UTCTimestamp } from 'lightweight-charts';
+import { CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, type IChartApi, type ISeriesMarkersPluginApi, type SeriesMarker, type ISeriesApi, type MouseEventParams, type Time, type UTCTimestamp } from 'lightweight-charts';
 import type { LevelGroup, TpoResponse } from '@paradise/contract';
 import { contribution, zoneOf, type HeatRow, type HeatStyle } from '../lib/heat.ts';
 import { decimalsForTick, formatBarTime, formatPrice, formatTick } from '../lib/format.ts';
@@ -13,6 +13,7 @@ import { RenderModel } from './model.ts';
 import { intervalAt, type ChartState } from './state.ts';
 import { readPalette, withAlpha, type Palette } from './theme.ts';
 import { barSpan, logicalToTime } from './time.ts';
+import { optionSignals } from '../lib/optionSignals.ts';
 
 export interface ChartHandles {
   chart: IChartApi;
@@ -34,7 +35,12 @@ interface Props {
   tpo?: { data: TpoResponse | null; settings: TpoSettings } | null;
   /** The member's own candle colors (unset parts follow the theme). */
   candles?: CandleColors;
+  /** Buy Calls / Buy Puts signals; only passed for option contract charts. */
+  signals?: { calls: boolean; puts: boolean } | null;
 }
+
+/** thinkorswim's dark_green and dark_red, lifted a little so they read on both themes. */
+const SIGNAL_COLOR = { calls: '#1e7d32', puts: '#b3261e' } as const;
 
 const INTRADAY = new Set(['1m', '5m', '15m', '30m', '1H']);
 /**
@@ -66,9 +72,9 @@ export function resetView(chart: IChartApi, series: ISeriesApi<'Candlestick'>) {
   chart.timeScale().scrollToRealTime();
 }
 
-export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, onNeedMore, onReady, tpo, candles }: Props) {
+export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, onNeedMore, onReady, tpo, candles, signals }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const h = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; model: RenderModel; heat: HeatLayer; levels: LevelsLayer; tpo: TpoLayer } | null>(null);
+  const h = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; model: RenderModel; heat: HeatLayer; levels: LevelsLayer; tpo: TpoLayer; markers: ISeriesMarkersPluginApi<Time> } | null>(null);
   const shown = useRef<{ symbol: string; tf: string; first: number; times: number[] } | null>(null);
   const segsShown = useRef<{ segments: unknown; groups: unknown }>({ segments: null, groups: null });
   const cb = useRef({ onInspect, onNeedMore });
@@ -95,7 +101,8 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     series.attachPrimitive(heatL);
     series.attachPrimitive(tpoL);
     series.attachPrimitive(levelsL);
-    h.current = { chart, series, model, heat: heatL, levels: levelsL, tpo: tpoL };
+    const markers = createSeriesMarkers(series, []);
+    h.current = { chart, series, model, heat: heatL, levels: levelsL, tpo: tpoL, markers };
 
     const onMove = (p: MouseEventParams<Time>) => {
       const hit = tpoHover.current && p.point ? tpoL.hit(p.point.x, p.point.y) : null;
@@ -206,6 +213,21 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     c.heat.invalidate();
     c.levels.invalidate();
   }, [state, groups, heat, heatStyle]);
+
+  // Option signals (Buy Calls / Buy Puts), recomputed with the bars; set after the data effect so the times exist.
+  const sigCalls = !!signals?.calls, sigPuts = !!signals?.puts;
+  useEffect(() => {
+    const c = h.current;
+    if (!c) return;
+    if (!sigCalls && !sigPuts) return void c.markers.setMarkers([]);
+    const bars = state.bars;
+    const out: SeriesMarker<Time>[] = [];
+    for (const s of optionSignals(bars)) {
+      if (s.kind === 'calls' ? !sigCalls : !sigPuts) continue;
+      out.push({ time: bars[s.index]!.t as UTCTimestamp, position: 'aboveBar', shape: 'arrowDown', color: SIGNAL_COLOR[s.kind], text: s.kind === 'calls' ? 'Buy Calls' : 'Buy Puts' });
+    }
+    c.markers.setMarkers(out);
+  }, [state.bars, sigCalls, sigPuts]);
 
   return (
     <>

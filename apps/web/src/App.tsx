@@ -165,6 +165,7 @@ export function App() {
           theme={theme} onTheme={() => setTheme(theme === 'plate' ? 'paper' : 'plate')}
           onAdmin={() => setPage('members')} onSignOut={() => { api.logout(); setUser(null); }}
           symbolLocked={!!route}
+          optionChart={chart.state?.instrument.kind === 'option'}
           tpo={tpoSettings} setTpo={setTpo} candles={candles} setCandles={setCandles}
           share={route ? undefined : <ShareMenu view={view} drawings={view.view === 'chart' ? draw.drawings : []} />}
         />
@@ -184,7 +185,7 @@ export function App() {
               scope={route ? 'on this shared chart, for everyone' : `on ${view.symbol}`}
             />}
             <div className="chart-wrap">
-              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} />
+              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} signals={chart.state.instrument.kind === 'option' ? { calls: view.sigCalls, puts: view.sigPuts } : null} />
               {draw.textPrompt && (
                 <input
                   className="text-prompt" style={{ left: draw.textPrompt.x, top: draw.textPrompt.y - 14 }} autoFocus maxLength={200}
