@@ -20,8 +20,16 @@ export interface Bar extends EngineBar {
   readonly ready: number;
 }
 
-/** `gaps`: D/W/M indexes i where bars[i] is not the period right after bars[i-1] (the provider skipped one). */
+/**
+ * `gaps`: indexes i where bars[i] is not the period right after bars[i-1] (the provider skipped one).
+ * D/W/M always; intraday only for `thinlyTraded` instruments (options), whose quiet minutes have no
+ * bar: no trade, no bar — never a made-up flat one. Their gap warnings are summarised in one line, and
+ * (an owner decision, 2026-12-16) their levels are NOT withheld across gaps: chart.ts/levels.ts show them with that warning.
+ * `thinlyTraded` also KEEPS every trade outside the session (pre-market prints, index options'
+ * overnight session) as bars on the same grid, instead of dropping them: for options nothing is thrown away.
+ */
 export interface NormalizeResult { bars: Bar[]; dropped: number; warnings: string[]; gaps: number[] }
+export interface NormalizeOptions { thinlyTraded?: boolean }
 
 /** Bars before the source bar that a level's formulas read (the engine's five-bar window). */
 const WINDOW_BACK = 4;
@@ -44,9 +52,9 @@ export function graceFor(tf: Timeframe): number {
 const finite = (r: RawBar) => [r.t, r.o, r.h, r.l, r.c].every((x) => typeof x === 'number' && Number.isFinite(x));
 const sane = (r: RawBar) => r.h >= r.l && r.h >= Math.min(r.o, r.c) && r.l <= Math.max(r.o, r.c) && r.l > 0;
 
-export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: ExchangeCalendar, now: number): NormalizeResult {
+export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: ExchangeCalendar, now: number, opts: NormalizeOptions = {}): NormalizeResult {
   const warnings: string[] = [];
-  let dropped = 0, offSession = 0;
+  let dropped = 0, offSession = 0, keptOutside = 0;
   const byKey = new Map<string, { r: RawBar; start: number; end: number; key: string }>();
 
   for (const r of [...raw].sort((a, b) => a.t - b.t)) {
@@ -60,12 +68,15 @@ export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: Exchan
     } else {
       const span = INTRADAY_SECONDS[tf]!;
       const date = cal.sessionDateOf(r.t), open = cal.sessionOpen(date), sessionEnd = cal.sessionClose(date);
+      const outside = r.t >= sessionEnd || r.t < open;
       // A row outside its session (Yahoo's 16:00 ET closing stub) is no session bar, and its window would run past the close.
-      if (r.t >= sessionEnd || r.t < open) { dropped++; offSession++; continue; }
+      // Thinly traded instruments keep it: a real trade, placed on the same grid extended past the session.
+      if (outside && !opts.thinlyTraded) { dropped++; offSession++; continue; }
+      if (outside) keptOutside++;
       // On the session's bar grid: Yahoo's trailing live-quote row is stamped "now" (e.g. 18:58 on a 5m chart).
       start = open + Math.floor((r.t - open) / span) * span;
       key = String(start);
-      end = Math.min(start + span, sessionEnd);
+      end = outside ? start + span : Math.min(start + span, sessionEnd);
       const prev = byKey.get(key);
       if (prev && r.t > prev.r.t) {
         // A later tick inside an existing bar: extend that bar instead of replacing it with a flat one-price row.
@@ -80,6 +91,7 @@ export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: Exchan
   }
   if (dropped > offSession) warnings.push(`${dropped - offSession} malformed or off-calendar ${tf} row(s) dropped`);
   if (offSession) warnings.push(`${offSession} ${tf} row(s) outside the session dropped (the provider's closing stubs)`);
+  if (keptOutside) warnings.push(`${keptOutside} ${tf} trade row(s) outside ${cal.session.split(' (')[0]} kept`);
   for (const { r, key } of byKey.values()) if (r.note) warnings.push(`${tf} ${periodLabel(tf, key, cal, r.t)}: ${r.note}`);
 
   const grace = graceFor(tf);
@@ -106,8 +118,21 @@ export function normalizeBars(raw: readonly RawBar[], tf: Timeframe, cal: Exchan
       // Outside the tabulated holiday years a holiday looks like a skipped day: only flag what the calendar can vouch for.
       if (!calendarCovers(cal, bars[i - 1]!.t) || !calendarCovers(cal, bars[i]!.t)) continue;
       gaps.push(i);
-      warnings.push(`${tf} bar missing between ${bars[i - 1]!.label} and ${bars[i]!.label}; levels whose bars span it are withheld`);
+      if (!opts.thinlyTraded) warnings.push(`${tf} bar missing between ${bars[i - 1]!.label} and ${bars[i]!.label}; levels whose bars span it are withheld`);
     }
+    if (opts.thinlyTraded && gaps.length) warnings.push(`${tf}: ${gaps.length} period(s) with no trades (no bar is drawn for them); levels whose bars span one are shown but may be off`);
+  } else if (opts.thinlyTraded) {
+    for (let i = 1; i < bars.length; i++) {
+      const prev = bars[i - 1]!;
+      const date = cal.sessionDateOf(prev.t);
+      const expected = prev.end < cal.sessionClose(date) ? prev.end : cal.sessionOpen(nextTradingDay(cal, date));
+      // Only missing time is a gap; a kept after-hours or pre-market bar arriving before the next open is not.
+      if (bars[i]!.t <= expected) continue;
+      if (!calendarCovers(cal, prev.t) || !calendarCovers(cal, bars[i]!.t)) continue;
+      gaps.push(i);
+    }
+    // One summary, not one line per quiet minute.
+    if (gaps.length) warnings.push(`${tf}: ${gaps.length} stretch(es) with no trades (no bar is drawn for them); levels whose bars span one are shown but may be off`);
   }
   return { bars, dropped, warnings, gaps };
 }

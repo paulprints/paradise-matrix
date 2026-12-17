@@ -23,6 +23,8 @@ export interface SocketLike {
 }
 
 export const MASSIVE_STOCKS_URL = 'wss://socket.massive.com/stocks';
+/** Options socket: subscriptions are A.O:AAPL261218C00330000. A separate connection from stocks. */
+export const MASSIVE_OPTIONS_URL = 'wss://socket.massive.com/options';
 const MAX_BACKOFF_MS = 30_000;
 
 export class TickStream {

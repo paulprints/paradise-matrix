@@ -12,7 +12,7 @@ All routes except `/health` and `/api/auth/login` require `Authorization: Bearer
 | POST | `/api/levels` | `LevelsRequest` | `LevelsResponse` (ladder: current levels) |
 | POST | `/api/chart` | `ChartRequest` | `ChartResponse` (candles + level history) |
 | POST | `/api/tpo` | `TpoRequest` | `TpoResponse` (TPO / Market Profile chart) |
-| GET | `/api/ticks` | `?symbol` | `text/event-stream` of `LiveTick` (one `data:` line per second of trading in a stock's regular session, from Massive). 204 for futures, crypto, indices, or with no `MASSIVE_API_KEY`. Read it with fetch so the token stays in the header |
+| GET | `/api/ticks` | `?symbol` | `text/event-stream` of `LiveTick` (one `data:` line per second of trading in a stock's regular session, from Massive). Option contracts stream from Massive's options socket only when `MASSIVE_OPTIONS_STREAM` is on. 204 for futures, crypto, indices, options with that switch off, or with no `MASSIVE_API_KEY`. Read it with fetch so the token stays in the header |
 | GET | `/api/drawings` | `?symbol` | `DrawingsResponse` (yours, for that instrument) |
 | PUT | `/api/drawings` | `{symbol, drawings, baseUpdatedAt?}` | `DrawingsResponse` (replaces the set). With `baseUpdatedAt` (the `updatedAt` you loaded; `null` if none), 409 `{error, details: DrawingsResponse}` if it was saved elsewhere since |
 | POST | `/api/shares` | `{title, config: ShareConfig, drawings, linkAccess?}` | 201 `{share}` (200 per owner) |
@@ -34,7 +34,8 @@ Errors: `{error, details?}` with 400 (input, unknown symbol, future asOf), 401, 
 
 ### `LevelsRequest`
 ```jsonc
-{ "symbol": "QQQ",               // QQQ, BRK.B, NQ, /ES, NQ=F, NQZ26, NQZ26.CME, "MNQ 12-26", BTC-USD
+{ "symbol": "QQQ",               // QQQ, BRK.B, NQ, /ES, NQ=F, NQZ26, NQZ26.CME, "MNQ 12-26", BTC-USD,
+                                 // options: AAPL261218C00330000, O:AAPL261218C00330000, "AAPL 12/18/26 330C" (≤ 32 chars)
   "timeframes": ["M","W","D"],   // one = single view, several = stacked
   "displacement": 1,             // 1 normal, or 0
   "asOf": null,                  // ISO instant; send an anchor's `end` to step back
@@ -121,6 +122,8 @@ Providers return `{t, o, h, l, c, v}` rows. Adjustment: **split-adjusted, not di
 **Stale data.** For live Daily frames, if the newest complete bar is older than the calendar's last closed session, the frame's first warning reads `<provider> data is behind: newest complete daily bar is …, but the … session has closed`.
 
 Timeframes: `1m` (Yahoo: 7 days), `5m` and `15m`/`30m` (60 days), `1H` (730 days), `D` (5 years), `W` (10 years), `M` (max). Intraday display bars that pass a session close roll into the next session's open, via the calendar.
+
+**Option contracts.** Symbols in OCC form (`AAPL261218C00330000`), Massive's `O:` form, or `ROOT M/D/YY STRIKE C|P` (`AAPL 12/18/26 330C`, `SPY 1/16/27 597.5P`, `BRK.B …` → root `BRKB`) all resolve to `O:AAPL261218C00330000`, kind `option`, with `instrument.option = { underlying, expiry, right, strike }`. Impossible dates and strikes are refused, never guessed. Bars come from Massive's REST aggregates only (needs `MASSIVE_API_KEY`; the key travels in the `Authorization` header and pagination is followed only on Massive's host); stocks keep their providers, so one response is still one provider. Calendar `XNYS-OPTIONS`: NYSE days and holidays, session 09:30–16:15 ET (13:15 on early-close days), so index options (SPX, NDX, RUT, VIX…) and ETF options (SPY, QQQ, IWM…) keep their last quarter hour; single-stock options stop at 16:00 and simply have no bars after it. Unadjusted. Windows: `1m` 30 days, `5m` 120, `15m` 240, `30m` 1 year, `1H` 2 years (fetched as 30-minute rows, merged onto the 09:30 grid), `D` and `W` 5 years, `M` 10 years (W/M built from daily rows by NYSE date, since Massive's weeks start Sunday), limited by the plan and the contract's life; an expired contract's window ends at its expiry. Thinly traded contracts have minutes, hours or days with no trades: **no bar is drawn for them (nothing is filled in)**, every intraday or daily gap is detected, and levels whose window spans one are **still shown** (owner decision: see the data first), with one summary warning on the frame that they may be off. Stocks and futures keep withholding levels across a missing bar. **No option bar is dropped:** trades outside 09:30–16:15 (pre-market prints, index options' overnight session) are kept as bars on the same grid, and live option ticks are passed on at any hour (stocks keep the regular-session filter).
 
 Cache TTL: 1m 10 s, 5m 15 s, 15m 30 s, 30m 45 s, 1H 60 s, D 2 min, W 5 min, M 10 min; concurrent identical fetches share one request.
 

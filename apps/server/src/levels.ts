@@ -7,7 +7,7 @@ import type { Frame, Level, LevelsRequest, LevelsResponse, Timeframe } from '@pa
 import { buildFrame, computeProfile, defaultRowSize, ENGINE_VERSION, PROFILE_VERSION, type EngineLevel } from '@paradise/engine';
 import { COMPLETION_GRACE_S, confirmedIndexAt, crossesGap, displayRef, normalizeBars, type Bar } from './data/bars.ts';
 import { calendarCovers, lastClosedSession, nextPeriodKey, periodBounds, periodKeyOf, periodLabel, type ExchangeCalendar } from './data/calendar.ts';
-import { resolveInstrument, type ResolvedInstrument } from './data/instruments.ts';
+import { publicInstrument, resolveInstrument, type ResolvedInstrument } from './data/instruments.ts';
 import type { Market } from './data/market.ts';
 import { iso } from './data/time.ts';
 import { LOCATION_LABELS, publicName } from './labels.ts';
@@ -42,11 +42,12 @@ export async function computeLevels(req: LevelsRequest, deps: LevelsDeps): Promi
   const normWarnings = new Map<Timeframe, string[]>();
   const gapsByTf = new Map<Timeframe, number[]>();
   for (const tf of fetchTfs) {
-    const n = normalizeBars(set.rows.get(tf) ?? [], tf, inst.cal, now);
+    const n = normalizeBars(set.rows.get(tf) ?? [], tf, inst.cal, now, { thinlyTraded: inst.kind === 'option' });
     // As-of: bars that had not started yet are unknowable at that instant.
     barsByTf.set(tf, asOf === null ? n.bars : n.bars.filter((b) => b.t < asOf));
     normWarnings.set(tf, n.warnings);
-    gapsByTf.set(tf, n.gaps); // as-of only trims the tail, so indexes still match
+    // As-of only trims the tail, so indexes still match. Options show levels across quiet stretches (the frame warns they may be off).
+    gapsByTf.set(tf, inst.kind === 'option' ? [] : n.gaps);
   }
 
   const finest = tfs[tfs.length - 1]!;
@@ -105,10 +106,7 @@ export async function computeLevels(req: LevelsRequest, deps: LevelsDeps): Promi
     .map((b) => ({ time: iso(b.t), label: b.label, end: iso(b.ready) }));
 
   return {
-    instrument: {
-      symbol: inst.symbol, root: inst.root, kind: inst.kind, tick: inst.tick, calendar: inst.calendar,
-      calendarFidelity: inst.calendarFidelity, timezone: inst.timezone, session: inst.session, adjustment: inst.adjustment,
-    },
+    instrument: publicInstrument(inst),
     asOf: asOf === null ? null : iso(asOf),
     generatedAt: iso(now),
     dataSource: set.provider,

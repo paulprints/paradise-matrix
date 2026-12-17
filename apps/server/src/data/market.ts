@@ -4,7 +4,7 @@
  */
 import type { Timeframe } from '@paradise/contract';
 import type { RawBar } from './bars.ts';
-import type { Provider } from './providers.ts';
+import { isOptionSymbol, type Provider } from './providers.ts';
 
 const TTL_S: Record<Timeframe, number> = { '1m': 10, '5m': 15, '15m': 30, '30m': 45, '1H': 60, D: 120, W: 300, M: 600 };
 const MAX_ENTRIES = 400;
@@ -43,7 +43,13 @@ export function createMarket(providers: readonly Provider[], clock: () => number
     providers: providers.map((p) => p.id),
     async fetchSet(symbol, tfs) {
       const errors: string[] = [];
-      for (const p of providers) {
+      const able = providers.filter((p) => p.accepts?.(symbol) ?? true);
+      if (!able.length) {
+        throw new MarketDataError([isOptionSymbol(symbol)
+          ? `no data provider for option contracts (set MASSIVE_API_KEY to chart ${symbol})`
+          : `no data provider for ${symbol}`]);
+      }
+      for (const p of able) {
         try {
           const results = await Promise.all(tfs.map((tf) => get(p, symbol, tf)));
           return { provider: p.id, rows: new Map(tfs.map((tf, i) => [tf, results[i]!])) };

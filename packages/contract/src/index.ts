@@ -87,12 +87,60 @@ export interface Frame {
   warnings: string[];
 }
 
-export interface Instrument {
-  /** Normalised provider symbol, e.g. QQQ, NQ=F, NQZ26.CME */
-  symbol: string;
-  /** Root / display symbol, e.g. QQQ, NQ */
+/** Longest symbol a request may carry (fits the friendly option form, e.g. `GOOGL 12/18/2026 1077.5C`). */
+export const SYMBOL_MAX = 32;
+
+export type InstrumentKind = 'equity' | 'future' | 'crypto' | 'option';
+
+/** A listed equity/ETF option contract (OCC symbology). */
+export interface OptionContract {
+  /** OCC root, e.g. AAPL (adjusted contracts can carry a digit, e.g. AAPL1). */
+  underlying: string;
+  /** Expiration date, YYYY-MM-DD. */
+  expiry: string;
+  right: 'call' | 'put';
+  /** Strike price, full precision. */
+  strike: number;
+}
+
+/** A contract the way people write it: `QQQ 12/18/26 640C` (accepted back as a symbol). */
+export function optionLabel(o: OptionContract): string {
+  const [y, m, d] = o.expiry.split('-');
+  return `${o.underlying} ${Number(m)}/${Number(d)}/${y!.slice(2)} ${o.strike}${o.right === 'call' ? 'C' : 'P'}`;
+}
+
+/** One strike of one root in an option chain. Symbols are Massive's (O:…); null = not listed. */
+export interface OptionChainRow {
+  strike: number;
+  /** OCC root: the underlying (QQQ), a weekly/PM root (SPXW), or an adjusted one ending in a digit (QQQ1). */
   root: string;
-  kind: 'equity' | 'future' | 'crypto';
+  /** False for adjusted contracts left by corporate actions (root ends in a digit). */
+  standard: boolean;
+  call: string | null;
+  put: string | null;
+}
+
+export interface OptionChainResponse {
+  underlying: string;
+  /** Last price of the underlying, when it could be fetched (used to centre the chain). */
+  price: { value: number; time: string } | null;
+  /** Listed, unexpired expirations, YYYY-MM-DD ascending. */
+  expiries: string[];
+  /** The expiration the rows are for (the requested one, else the nearest). */
+  expiry: string | null;
+  rows: OptionChainRow[];
+  generatedAt: string;
+  warnings: string[];
+}
+
+export interface Instrument {
+  /** Normalised provider symbol, e.g. QQQ, NQ=F, NQZ26.CME, O:AAPL261218C00330000 */
+  symbol: string;
+  /** Root / display symbol, e.g. QQQ, NQ, AAPL */
+  root: string;
+  kind: InstrumentKind;
+  /** Present when kind === 'option'. */
+  option?: OptionContract;
   tick: number;
   calendar: string;
   /** exact = full holiday calendar; approximate = weekday session rules only (see docs/CONTRACT.md). */

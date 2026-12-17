@@ -2,8 +2,9 @@
  * Instrument resolution. One table replaces the old frontend regex guessing:
  * tick sizes, calendar and provider symbol all come from here.
  */
-import type { Instrument } from '@paradise/contract';
-import { CME_EQUITY, CRYPTO_UTC, XNYS, type ExchangeCalendar } from './calendar.ts';
+import { SYMBOL_MAX, type Instrument, type OptionContract } from '@paradise/contract';
+import { CME_EQUITY, CRYPTO_UTC, XNYS, XNYS_OPTIONS, type ExchangeCalendar } from './calendar.ts';
+import { pad } from './time.ts';
 
 interface FutureSpec { tick: number; name: string; exchange: string; equityIndex?: boolean }
 
@@ -45,12 +46,32 @@ export interface ResolvedInstrument extends Instrument {
 
 export class InstrumentError extends Error {}
 
+/** The public part of a resolved instrument (what responses carry). */
+export function publicInstrument(inst: ResolvedInstrument): Instrument {
+  return {
+    symbol: inst.symbol, root: inst.root, kind: inst.kind, tick: inst.tick, calendar: inst.calendar,
+    calendarFidelity: inst.calendarFidelity, timezone: inst.timezone, session: inst.session, adjustment: inst.adjustment,
+    ...(inst.option ? { option: inst.option } : {}),
+  };
+}
+
 /**
- * Accepts: QQQ, BRK.B, NQ, /NQ, NQ=F, NQZ26, NQZ26.CME, MNQ 12-26, BTC-USD.
+ * Accepts: QQQ, BRK.B, NQ, /NQ, NQ=F, NQZ26, NQZ26.CME, MNQ 12-26, BTC-USD,
+ * and option contracts: AAPL261218C00330000, O:AAPL261218C00330000, AAPL 12/18/26 330C.
  * Continuous futures map to Yahoo's front month (=F); specific contracts keep their month.
  */
 export function resolveInstrument(input: string): ResolvedInstrument {
-  const raw = input.trim().toUpperCase();
+  const raw = input.trim().toUpperCase().replace(/\s+/g, ' ');
+  if (raw.length > SYMBOL_MAX) throw new InstrumentError(`Unrecognised symbol "${input}"`);
+  const opt = parseOption(raw, input);
+  if (opt) {
+    // 09:30–16:15 ET so index/ETF options keep their last quarter hour; trades outside it are kept as well (bars.ts).
+    const cal = XNYS_OPTIONS;
+    return {
+      symbol: occSymbol(opt), root: opt.underlying, kind: 'option', option: opt, tick: 0.01, cal,
+      calendar: cal.id, calendarFidelity: cal.fidelity, timezone: cal.timezone, session: cal.session, adjustment: 'none',
+    };
+  }
   if (!/^[A-Z0-9./=^ -]{1,24}$/.test(raw)) throw new InstrumentError(`Unrecognised symbol "${input}"`);
 
   const fut = matchFuture(raw);
@@ -99,6 +120,41 @@ function matchFuture(raw: string): { root: string; symbol: string } | null {
   const sp = /^([A-Z0-9]{1,4}?)([FGHJKMNQUVXZ])(\d{2})(?:\.[A-Z]{3})?$/.exec(s);
   if (sp && FUTURES[sp[1]!]) return contract(sp[1]!, sp[2]!, sp[3]!);
   return null;
+}
+
+/** OCC: root (1–6), YYMMDD, C/P, strike × 1000 in 8 digits. Massive prefixes `O:`. */
+const OCC = /^(?:O:)?([A-Z][A-Z0-9]{0,5})(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/;
+/** Friendly: AAPL 12/18/26 330C · AAPL 12/18/2026 327.5 P · BRK.B 1/16/27 500 CALL */
+const FRIENDLY = /^([A-Z][A-Z0-9.]{0,6}) (\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4}) (\d{1,5}(?:\.\d{1,3})?) ?(C|P|CALL|PUT)$/;
+
+/** Parse an option contract, or null when the input is not shaped like one. Shaped like one but invalid → InstrumentError. */
+export function parseOption(raw: string, input = raw): OptionContract | null {
+  let root: string, y: number, m: number, d: number, right: 'call' | 'put', strike: number;
+  const occ = OCC.exec(raw);
+  const fr = occ ? null : FRIENDLY.exec(raw);
+  if (occ) {
+    root = occ[1]!; y = 2000 + Number(occ[2]); m = Number(occ[3]); d = Number(occ[4]);
+    right = occ[5] === 'C' ? 'call' : 'put';
+    strike = Number(occ[6]) / 1000;
+  } else if (fr) {
+    root = fr[1]!.replace(/\./g, ''); // OCC roots drop the class dot: BRK.B → BRKB
+    if (root.length > 6) throw new InstrumentError(`Option root too long in "${input}"`);
+    m = Number(fr[2]); d = Number(fr[3]); y = fr[4]!.length === 2 ? 2000 + Number(fr[4]) : Number(fr[4]);
+    strike = Number(fr[5]);
+    right = fr[6]!.startsWith('C') ? 'call' : 'put';
+  } else return null;
+  const expiry = `${y}-${pad(m)}-${pad(d)}`;
+  const date = new Date(`${expiry}T00:00:00Z`);
+  if (y < 2000 || y > 2099 || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== expiry) throw new InstrumentError(`Invalid expiry date in "${input}"`);
+  const milli = Math.round(strike * 1000);
+  if (!(milli > 0) || milli > 99_999_999 || Math.abs(milli - strike * 1000) > 1e-6) throw new InstrumentError(`Invalid strike in "${input}"`);
+  return { underlying: root, expiry, right, strike: milli / 1000 };
+}
+
+/** Massive's ticker for a contract: O:AAPL261218C00330000. */
+export function occSymbol(o: OptionContract): string {
+  const [y, m, d] = o.expiry.split('-');
+  return `O:${o.underlying}${y!.slice(2)}${m}${d}${o.right === 'call' ? 'C' : 'P'}${String(Math.round(o.strike * 1000)).padStart(8, '0')}`;
 }
 
 function contract(root: string, month: string, yy: string) {

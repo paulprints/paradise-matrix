@@ -2,7 +2,7 @@
  * View state lives in the URL, so a view can be bookmarked or shared with
  * another member and reopens exactly (symbol, frames, as-of, options).
  */
-import { TIMEFRAMES, type LevelGroup, type Timeframe } from '@paradise/contract';
+import { SYMBOL_MAX, TIMEFRAMES, type LevelGroup, type Timeframe } from '@paradise/contract';
 import type { HeatStyle } from './heat.ts';
 
 export interface ViewState {
@@ -48,7 +48,8 @@ export function parseView(search: string): ViewState {
   const ct = q.get('ct');
   if (ct && (TIMEFRAMES as string[]).includes(ct)) v.chartTf = ct as Timeframe;
   const sym = q.get('s');
-  if (sym && /^[A-Za-z0-9./=^ -]{1,24}$/.test(sym)) v.symbol = sym.toUpperCase();
+  // Option contracts may arrive as O:AAPL261218C00330000 or AAPL 12/18/26 330C; the server validates the rest.
+  if (sym && sym.length <= SYMBOL_MAX && /^[A-Za-z0-9./=^: -]+$/.test(sym)) v.symbol = sym.toUpperCase();
   const tf = q.get('tf')?.split(',').filter((t): t is Timeframe => (TIMEFRAMES as string[]).includes(t));
   if (tf?.length) v.timeframes = TIMEFRAMES.filter((t) => tf.includes(t));
   if (q.get('d') === '0') v.displacement = 0;

@@ -10,7 +10,7 @@
 import type { ChartBar, ChartRequest, ChartResponse, LevelKey, LevelSegment, Timeframe } from '@paradise/contract';
 import { levelsAt, PLOT_KEYS } from '@paradise/engine';
 import { confirmedIndexAt, crossesGap, displayRef, normalizeBars, type Bar, type NormalizeResult } from './data/bars.ts';
-import { resolveInstrument } from './data/instruments.ts';
+import { publicInstrument, resolveInstrument } from './data/instruments.ts';
 import type { FetchedSet, Market } from './data/market.ts';
 import { iso } from './data/time.ts';
 import { PUBLIC_NAMES } from './labels.ts';
@@ -65,7 +65,7 @@ export async function computeChart(req: ChartRequest, deps: ChartDeps): Promise<
   const norm = new Map<Timeframe, NormalizeResult>();
   const normalized = (tf: Timeframe) => {
     let n = norm.get(tf);
-    if (!n) norm.set(tf, (n = normalizeBars(set.rows.get(tf) ?? [], tf, inst.cal, now)));
+    if (!n) norm.set(tf, (n = normalizeBars(set.rows.get(tf) ?? [], tf, inst.cal, now, { thinlyTraded: inst.kind === 'option' })));
     return n;
   };
   const bars = (tf: Timeframe): Bar[] => normalized(tf).bars;
@@ -76,7 +76,8 @@ export async function computeChart(req: ChartRequest, deps: ChartDeps): Promise<
   const segments: LevelSegment[] = [];
 
   for (const tf of overlays) {
-    const tb = bars(tf), gaps = normalized(tf).gaps;
+    // Options show levels across quiet stretches (the frame warns they may be off); everything else withholds them.
+    const tb = bars(tf), gaps = inst.kind === 'option' ? [] : normalized(tf).gaps;
     const confirmed = confirmedIndexAt(tb, null);
     const last = tb.length - 1;
     const push = (i: number, basis: 'confirmed' | 'developing') => {
@@ -108,10 +109,7 @@ export async function computeChart(req: ChartRequest, deps: ChartDeps): Promise<
   const lastBar = chartBars[chartBars.length - 1];
 
   return {
-    instrument: current?.instrument ?? {
-      symbol: inst.symbol, root: inst.root, kind: inst.kind, tick: inst.tick, calendar: inst.calendar,
-      calendarFidelity: inst.calendarFidelity, timezone: inst.timezone, session: inst.session, adjustment: inst.adjustment,
-    },
+    instrument: current?.instrument ?? publicInstrument(inst),
     generatedAt: iso(now),
     dataSource: set.provider,
     engineVersion: current?.engineVersion ?? 'candles-only',

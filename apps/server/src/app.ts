@@ -3,7 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { z } from 'zod';
-import { DRAWING_COLORS, DRAWING_LIMITS, TIMEFRAMES, TPO_BLOCKS, type ChartRequest, type TpoRequest, type DrawingsResponse, type LevelsRequest, type LiveTick, type LoginResponse } from '@paradise/contract';
+import { DRAWING_COLORS, DRAWING_LIMITS, SYMBOL_MAX, TIMEFRAMES, TPO_BLOCKS, type ChartRequest, type TpoRequest, type DrawingsResponse, type LevelsRequest, type LiveTick, type LoginResponse } from '@paradise/contract';
 import type { Config } from './config.ts';
 import type { UserStore } from './auth/db.ts';
 import { requireAdmin, requireAuth, signToken, type AuthedRequest } from './auth/tokens.ts';
@@ -15,13 +15,15 @@ import type { SharesStore } from './shares/store.ts';
 import { drawingSchema } from './schemas.ts';
 import { InstrumentError, resolveInstrument } from './data/instruments.ts';
 import { MarketDataError, type Market } from './data/market.ts';
+import { MassiveError } from './data/massive.ts';
 import type { TickStream } from './data/stream.ts';
 import { computeLevels, RequestError } from './levels.ts';
+import type { OptionChainFn } from './optionChain.ts';
 
-export interface AppDeps { config: Config; store: UserStore; market: Market; shares?: SharesStore; live?: LiveHub | null; ticks?: TickStream | null; now?: () => number }
+export interface AppDeps { config: Config; store: UserStore; market: Market; shares?: SharesStore; live?: LiveHub | null; ticks?: TickStream | null; optionTicks?: TickStream | null; chain?: OptionChainFn | null; now?: () => number }
 
 const levelsSchema = z.object({
-  symbol: z.string().trim().min(1).max(24),
+  symbol: z.string().trim().min(1).max(SYMBOL_MAX),
   timeframes: z.array(z.enum(TIMEFRAMES as [string, ...string[]])).min(1).max(6),
   displacement: z.union([z.literal(0), z.literal(1)]).default(1),
   asOf: z.string().datetime({ offset: true }).nullish(),
@@ -30,7 +32,7 @@ const levelsSchema = z.object({
 });
 const tf = z.enum(TIMEFRAMES as [string, ...string[]]);
 const chartSchema = z.object({
-  symbol: z.string().trim().min(1).max(24),
+  symbol: z.string().trim().min(1).max(SYMBOL_MAX),
   chartTf: tf,
   overlays: z.array(tf).max(8).default([]),
   displacement: z.union([z.literal(0), z.literal(1)]).default(1),
@@ -40,7 +42,7 @@ const chartSchema = z.object({
   since: z.number().int().min(0).optional(),
 });
 const tpoSchema = z.object({
-  symbol: z.string().trim().min(1).max(24),
+  symbol: z.string().trim().min(1).max(SYMBOL_MAX),
   session: z.enum(['D', 'W', 'M']).default('D'),
   block: z.enum(TPO_BLOCKS).default('30m'),
   rowTicks: z.number().int().min(1).max(100_000).optional(),
@@ -50,7 +52,7 @@ const tpoSchema = z.object({
   tailMin: z.number().int().min(0).max(50).optional(),
   profiles: z.number().int().min(1).max(TPO_PROFILES_MAX).optional(),
 });
-const drawingsSchema = z.object({ symbol: z.string().trim().min(1).max(24), drawings: z.array(drawingSchema).max(DRAWING_LIMITS.perSymbol), baseUpdatedAt: z.string().max(40).nullable().optional() });
+const drawingsSchema = z.object({ symbol: z.string().trim().min(1).max(SYMBOL_MAX), drawings: z.array(drawingSchema).max(DRAWING_LIMITS.perSymbol), baseUpdatedAt: z.string().max(40).nullable().optional() });
 const loginSchema = z.object({ username: z.string().trim().min(1).max(50), password: z.string().min(1).max(200) });
 const newUserSchema = z.object({
   username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,50}$/, '3–50 chars: letters, digits, . _ -'),
@@ -62,7 +64,7 @@ const patchUserSchema = z.object({ password: z.string().min(8).max(200).optional
 const wrap = (fn: (req: AuthedRequest, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => fn(req as AuthedRequest, res).catch(next);
 
-export function createApp({ config, store, market, shares, live = null, ticks = null, now }: AppDeps) {
+export function createApp({ config, store, market, shares, live = null, ticks = null, optionTicks = null, chain = null, now }: AppDeps) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -107,23 +109,34 @@ export function createApp({ config, store, market, shares, live = null, ticks = 
     res.json(await computeChart(body.data as ChartRequest, { market, now }));
   }));
 
+  /** Listed option contracts for an underlying (Massive reference data): expirations, and one expiry's strikes with call and put. */
+  app.get('/api/options/chain', auth, wrap(async (req, res) => {
+    if (!chain) return res.status(503).json({ error: 'The options chain needs MASSIVE_API_KEY on the server' });
+    const underlying = typeof req.query.underlying === 'string' ? req.query.underlying : '';
+    const expiry = typeof req.query.expiry === 'string' ? req.query.expiry : null;
+    res.json(await chain(underlying, expiry));
+  }));
+
   /**
    * Live stock ticks as a text/event-stream, one `data:` line per second of trading
    * in the session. The browser reads it with fetch, so the token stays in the header.
    * 204 = no live feed for this instrument (futures, crypto, indices) or none configured.
+   * Stocks use the stocks socket; option contracts the options socket (only when MASSIVE_OPTIONS_STREAM is on).
    */
   app.get('/api/ticks', auth, (req, res, next) => {
     let inst;
     try { inst = resolveInstrument(String(req.query.symbol ?? '')); } catch (e) { return next(e); }
-    if (!ticks || inst.kind !== 'equity' || inst.symbol.startsWith('^')) return void res.status(204).end();
+    const feed = inst.kind === 'option' ? optionTicks : inst.kind === 'equity' && !inst.symbol.startsWith('^') ? ticks : null;
+    if (!feed) return void res.status(204).end();
     const { cal } = inst;
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(': live\n\n');
-    // Massive writes class shares with a dot (BRK.B); Yahoo, and so our symbols, with a dash.
-    const stop = ticks.watch(inst.symbol.replace(/-/g, '.'), (a) => {
-      // Massive includes pre- and after-market trading; the chart shows the regular session only.
+    // Massive writes class shares with a dot (BRK.B); Yahoo, and so our symbols, with a dash. Option symbols are already Massive's.
+    const stop = feed.watch(inst.kind === 'option' ? inst.symbol : inst.symbol.replace(/-/g, '.'), (a) => {
+      // Massive includes pre- and after-market trading; stock charts show the regular session only.
+      // Option charts keep every trade (their bars outside the session are kept too).
       const date = cal.sessionDateOf(a.s);
-      if (!cal.isTradingDay(date) || a.s < cal.sessionOpen(date) || a.e > cal.sessionClose(date)) return;
+      if (inst.kind !== 'option' && (!cal.isTradingDay(date) || a.s < cal.sessionOpen(date) || a.e > cal.sessionClose(date))) return;
       const tick: LiveTick = { sym: inst.symbol, ...a };
       res.write(`data: ${JSON.stringify(tick)}\n\n`);
     });
@@ -198,6 +211,7 @@ export function createApp({ config, store, market, shares, live = null, ticks = 
   app.use((_req, res) => { res.status(404).json({ error: 'Not found' }); });
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof RequestError || err instanceof InstrumentError) return void res.status(400).json({ error: err.message });
+    if (err instanceof MassiveError) return void res.status(502).json({ error: `Massive: ${err.message}` }); // already scrubbed of the key
     if (err instanceof MarketDataError) return void res.status(503).json({ error: 'Market data unavailable', details: err.attempts });
     if ((err as any)?.type === 'entity.too.large') return void res.status(413).json({ error: 'Too much to save at once: delete some drawings and try again' });
     if ((err as any)?.type === 'entity.parse.failed') return void res.status(400).json({ error: 'Malformed JSON' });

@@ -1,6 +1,6 @@
 /** Validation shared by REST routes and the live hub. */
 import { z } from 'zod';
-import { DRAWING_COLORS, DRAWING_LIMITS, SHARE_LIMITS, TIMEFRAMES } from '@paradise/contract';
+import { DRAWING_COLORS, DRAWING_LIMITS, SHARE_LIMITS, SYMBOL_MAX, TIMEFRAMES } from '@paradise/contract';
 
 const finite = z.number().finite();
 const anchor = z.object({ t: z.number().int().min(0), p: finite });
@@ -16,7 +16,7 @@ export const drawingSchema = z.discriminatedUnion('kind', [
 
 const tf = z.enum(TIMEFRAMES as [string, ...string[]]);
 export const shareConfigSchema = z.object({
-  symbol: z.string().trim().min(1).max(24),
+  symbol: z.string().trim().min(1).max(SYMBOL_MAX),
   chartTf: tf,
   timeframes: z.array(tf).min(1).max(8),
   displacement: z.union([z.literal(0), z.literal(1)]),

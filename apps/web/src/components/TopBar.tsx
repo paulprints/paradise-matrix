@@ -6,6 +6,7 @@ import { TPO_BLOCKS } from '@paradise/contract';
 import type { TpoSettings } from '../lib/tpo.ts';
 import { CANDLE_PARTS, candleColors, type CandleColors } from '../lib/candles.ts';
 import { readPalette } from '../chart/theme.ts';
+import { OptionChain } from './OptionChain.tsx';
 
 interface Props {
   view: ViewState;
@@ -36,7 +37,7 @@ const GROUP_LABELS: Record<LevelGroup, string> = {
   profile: 'Market Profile',
 };
 
-export function Popover({ label, children, wide, onOpen, className }: { label: ReactNode; children: ReactNode | ((close: () => void) => ReactNode); wide?: boolean; onOpen?: () => void; className?: string }) {
+export function Popover({ label, children, wide, onOpen, className, panelClass }: { label: ReactNode; children: ReactNode | ((close: () => void) => ReactNode); wide?: boolean; onOpen?: () => void; className?: string; panelClass?: string }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (open) onOpen?.(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const ref = useRef<HTMLDivElement>(null);
@@ -52,7 +53,7 @@ export function Popover({ label, children, wide, onOpen, className }: { label: R
   return (
     <div className="pop" ref={ref}>
       <button className={`btn quiet ${className ?? ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
-      {open && <div className={`pop-panel ${wide ? 'help-panel' : ''}`} role="dialog" aria-label={typeof label === 'string' ? label : undefined}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</div>}
+      {open && <div className={`pop-panel ${wide ? 'help-panel' : ''} ${panelClass ?? ''}`} role="dialog" aria-label={typeof label === 'string' ? label : undefined}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</div>}
     </div>
   );
 }
@@ -78,9 +79,14 @@ export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, 
       <div className="wordmark">Paradise<span>Matrix</span></div>
       <form className="field" onSubmit={(e) => { e.preventDefault(); if (!symbolLocked && symbol.trim()) setView({ symbol: symbol.trim().toUpperCase(), asOf: null }); }}>
         <label htmlFor="sym" className="sr-only">Symbol</label>
-        <input id="sym" value={symbol} onChange={(e) => setSymbol(e.target.value)} spellCheck={false} autoComplete="off" placeholder="QQQ, NQ, ES…" readOnly={symbolLocked} title={symbolLocked ? 'A shared chart is about one instrument' : undefined} />
+        <input id="sym" style={{ width: `${Math.min(24, Math.max(9, symbol.length + 1))}ch` }} value={symbol} onChange={(e) => setSymbol(e.target.value)} spellCheck={false} autoComplete="off" placeholder="QQQ, NQ, AAPL 12/18/26 330C…" readOnly={symbolLocked} title={symbolLocked ? 'A shared chart is about one instrument' : undefined} />
         {!symbolLocked && <button className="btn quiet" type="submit" style={{ padding: '2px 6px' }}>Load</button>}
       </form>
+      {!symbolLocked && (
+        <Popover label="Chain" panelClass="pop-left chain-panel">
+          {(close) => <OptionChain symbol={view.symbol} onPick={(s) => { setView({ symbol: s, asOf: null }); close(); }} />}
+        </Popover>
+      )}
       <div className="seg" role="group" aria-label="View">
         <button aria-pressed={view.view === 'chart'} onClick={() => setView({ view: 'chart' })}>Chart</button>
         <button aria-pressed={view.view === 'ladder'} onClick={() => setView({ view: 'ladder' })}>Ladder</button>
