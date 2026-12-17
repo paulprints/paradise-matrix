@@ -13,7 +13,7 @@ import { RenderModel } from './model.ts';
 import { intervalAt, type ChartState } from './state.ts';
 import { readPalette, withAlpha, type Palette } from './theme.ts';
 import { barSpan, logicalToTime } from './time.ts';
-import { alignVolume, optionSignals } from '../lib/optionSignals.ts';
+import { optionSignals, sessionVolumes } from '../lib/optionSignals.ts';
 
 export interface ChartHandles {
   chart: IChartApi;
@@ -220,9 +220,11 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     const c = h.current;
     if (!c) return;
     if ((!sigCalls && !sigPuts) || !sigVolume) return void c.markers.setMarkers([]);
-    const bars = state.bars, times = bars.map((b) => b.t);
+    const bars = state.bars, times = bars.map((b) => b.t), tz = state.instrument.timezone;
+    // Each session's own contracts on its own bars; bars of sessions not covered have no volume and never fire.
+    const callVol = sessionVolumes(times, tz, sigVolume.sessions, 'call'), putVol = sessionVolumes(times, tz, sigVolume.sessions, 'put');
     const out: SeriesMarker<Time>[] = [];
-    for (const s of optionSignals(bars, alignVolume(times, sigVolume.call?.bars), alignVolume(times, sigVolume.put?.bars))) {
+    for (const s of optionSignals(bars, callVol, putVol)) {
       if (s.kind === 'calls' ? !sigCalls : !sigPuts) continue;
       out.push({ time: bars[s.index]!.t as UTCTimestamp, position: 'aboveBar', shape: 'arrowDown', color: SIGNAL_COLOR[s.kind], text: s.kind === 'calls' ? 'Buy Calls' : 'Buy Puts' });
     }

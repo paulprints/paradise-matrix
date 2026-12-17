@@ -12,22 +12,46 @@
  *
  * Prices are the stock chart's own bars. `volume` is the at-the-money option's volume, as in the studies:
  * volume(GetATMOption(GetUnderlyingSymbol(), expirationDate, CALL)) for Buy Calls and the PUT for Buy Puts.
- * The server picks that contract (at the current price, for the chosen expiration) and sends its volume bars.
+ *
+ * A contract only stands for its own day, so volume is worked out session by session: the server sends, for each
+ * session asked for, that day's own at-the-money call and put and their volume on that day's bars. Bars of any
+ * other session have no option volume (NaN) and never fire. By default only the latest session is asked for.
  *
  * As in thinkorswim, a signal needs every input to exist: nothing fires before the 100th bar (the MA),
- * nor on bars older than the option's own history, and the newest bar's signal can come and go while it forms.
+ * and the newest bar's signal can come and go while it forms.
  */
 export interface SignalBar { o: number; h: number; l: number; c: number }
 
+/** A session's option volume, as the server sends it (see SignalSession). */
+export interface SessionVolume { date: string; call: { bars: ReadonlyArray<readonly [number, number]> } | null; put: { bars: ReadonlyArray<readonly [number, number]> } | null }
+
+const ymdFmt = new Map<string, Intl.DateTimeFormat>();
+/** Trading date (YYYY-MM-DD) of a bar start, in the instrument's time zone. */
+export function sessionDate(t: number, tz: string): string {
+  let f = ymdFmt.get(tz);
+  if (!f) ymdFmt.set(tz, (f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })));
+  return f.format(t * 1000);
+}
+
+/** The latest `n` trading dates among the bars, oldest first (looks back from the newest bar only as far as needed). */
+export function latestSessions(times: readonly number[], tz: string, n: number): string[] {
+  const out: string[] = [];
+  for (let i = times.length - 1; i >= 0 && out.length < n; i--) {
+    const d = sessionDate(times[i]!, tz);
+    if (out[out.length - 1] !== d && !out.includes(d)) out.push(d);
+  }
+  return out.reverse();
+}
+
 /**
- * The option's volume on each stock bar (matched by bar start). A bar with no option row had no trades: 0.
- * Bars before the option's first row are unknown (NaN): it may not have been listed yet, or history ends there.
+ * Option volume on each stock bar, for one side. Only bars of a session the server covered get a number, from that
+ * session's own contract (no row = no trades that bar: 0). Every other bar is NaN: no contract stands for it.
  */
-export function alignVolume(times: readonly number[], option: ReadonlyArray<readonly [number, number]> | null | undefined): number[] {
-  if (!option?.length) return times.map(() => NaN);
-  const byT = new Map(option.map(([t, v]) => [t, v]));
-  const first = option[0]![0];
-  return times.map((t) => (t < first ? NaN : byT.get(t) ?? 0));
+export function sessionVolumes(times: readonly number[], tz: string, sessions: readonly SessionVolume[] | null | undefined, right: 'call' | 'put'): number[] {
+  const bySession = new Map<string, Map<number, number>>();
+  for (const s of sessions ?? []) { const side = s[right]; if (side) bySession.set(s.date, new Map(side.bars.map(([t, v]) => [t, v]))); }
+  if (!bySession.size) return times.map(() => NaN);
+  return times.map((t) => { const m = bySession.get(sessionDate(t, tz)); return m ? m.get(t) ?? 0 : NaN; });
 }
 export interface OptionSignal { index: number; kind: 'calls' | 'puts' }
 

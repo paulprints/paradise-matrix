@@ -23,7 +23,7 @@ interface Props {
   /** On a shared chart the instrument is fixed. */
   symbolLocked?: boolean;
   /** On a stock chart: the option volume the Buy Calls / Buy Puts signals read (their toggles and expiration appear in Options). */
-  signalInfo?: { data: SignalVolumeResponse | null; error: string | null; loading: boolean } | null;
+  signalInfo?: SignalInfo | null;
   /** Extra controls before the account menu (the Share menu). */
   share?: ReactNode;
   tpo: TpoSettings;
@@ -270,28 +270,45 @@ function CandleColorsPicker({ candles, setCandles }: { candles: CandleColors; se
 const shortDate = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit', timeZone: 'UTC' });
 const fmtVol = (v: number | null) => (v === null ? '' : ` · ${v.toLocaleString()} traded`);
 
-/** Buy Calls / Buy Puts toggles and the expiration whose at-the-money option volume they read (thinkorswim's expirationDate input). */
-function SignalSettings({ view, setView, info }: { view: ViewState; setView: (p: Partial<ViewState>) => void; info: { data: SignalVolumeResponse | null; error: string | null; loading: boolean } }) {
+type SignalInfo = { data: SignalVolumeResponse | null; error: string | null; loading: boolean; available: boolean };
+
+/**
+ * Buy Calls / Buy Puts toggles, the expiration whose at-the-money option volume they read (thinkorswim's
+ * expirationDate input), and how far back they go: each session only ever reads its own day's contracts.
+ */
+function SignalSettings({ view, setView, info }: { view: ViewState; setView: (p: Partial<ViewState>) => void; info: SignalInfo }) {
   const d = info.data;
   const on = view.sigCalls || view.sigPuts;
+  const days = view.sigLookback === 'days';
+  const latest = d?.sessions[d.sessions.length - 1];
   const most = d?.mostTraded ?? null;
   return (
     <>
       <h4>Signals</h4>
       <label className="toggle"><input type="checkbox" checked={view.sigCalls} onChange={(e) => setView({ sigCalls: e.target.checked })} />Buy Calls</label>
       <label className="toggle"><input type="checkbox" checked={view.sigPuts} onChange={(e) => setView({ sigPuts: e.target.checked })} />Buy Puts</label>
-      {on && <>
+      {on && !info.available && <div className="muted sig-note">Signals need an intraday or daily chart: a weekly or monthly bar spans many days' option contracts.</div>}
+      {on && info.available && <>
+        <label className="field compact" title="Which sessions get signals. A contract only stands for its own day, so each session reads that day's own at-the-money contracts.">
+          <span className="muted">Lookback</span>
+          <select value={view.sigLookback} onChange={(e) => setView({ sigLookback: e.target.value as ViewState['sigLookback'] })} aria-label="Signal lookback">
+            <option value="latest">Latest session only</option>
+            <option value="days">Each day's own contracts (10 sessions)</option>
+          </select>
+        </label>
         <label className="field compact" title="The option expiration whose at-the-money call and put volume the signals read">
           <span className="muted">Expiration</span>
           <select value={view.sigExpiry ?? ''} onChange={(e) => setView({ sigExpiry: e.target.value || null })} aria-label="Signal option expiration" disabled={!d}>
-            <option value="">{most ? `Most traded (${shortDate(most)})` : 'Most traded'}</option>
+            <option value="">{days ? 'Most traded each day' : most ? `Most traded (${shortDate(most)})` : 'Most traded'}</option>
             {d?.expiries.map((x) => <option key={x.date} value={x.date}>{shortDate(x.date)}{fmtVol(x.volume)}</option>)}
           </select>
         </label>
-        {info.loading && !d && <div className="muted sig-note">Finding the most traded expiration…</div>}
+        {info.loading && !d && <div className="muted sig-note">{days ? "Finding each day's contracts…" : 'Finding the most traded expiration…'}</div>}
         {info.error && <div className="sig-note alert">{info.error}</div>}
-        {d && (d.call || d.put) && <div className="muted sig-note">Volume from {[d.call?.label, d.put?.label].filter(Boolean).join(' and ')}</div>}
-        {d?.warnings.map((w) => <div key={w} className="muted sig-note">{w}</div>)}
+        {d && !days && latest && (latest.call || latest.put) && <div className="muted sig-note">{shortDate(latest.date)}: volume from {[latest.call?.label, latest.put?.label].filter(Boolean).join(' and ')}</div>}
+        {d && days && <div className="muted sig-note">{d.sessions.filter((s) => s.call || s.put).length} sessions, each from its own at-the-money contracts{latest?.call ? ` (latest: ${latest.call.label.replace(/C$/, '')})` : ''}</div>}
+        {d?.warnings.slice(0, 4).map((w) => <div key={w} className="muted sig-note">{w}</div>)}
+        {d && d.warnings.length > 4 && <div className="muted sig-note">…and {d.warnings.length - 4} more</div>}
       </>}
     </>
   );

@@ -126,21 +126,38 @@ export interface SignalVolumeSide {
   symbol: string;
   label: string;
   strike: number;
-  /** [bar start (unix s), volume] on the chart's timeframe grid, oldest first; periods with no trades have no row. */
+  /** [bar start (unix s), volume] on the chart's timeframe grid, for its session only, oldest first; periods with no trades have no row. */
   bars: Array<[number, number]>;
+}
+
+/**
+ * One trading session's inputs for the signals: that day's own at-the-money call and put, chosen from that
+ * day's price and that day's listed expirations, and their volume on that day's bars only.
+ */
+export interface SignalSession {
+  /** Trading date, YYYY-MM-DD (New York). */
+  date: string;
+  /** The underlying's price that day (its close, or the latest price for a session still trading): the at-the-money reference. */
+  price: number | null;
+  /** Of the expirations listed that day (nearest 12), the one whose at-the-money call + put traded most that day. */
+  mostTraded: string | null;
+  /** The expiration used that day: the chosen one if it was listed then, else the most traded. */
+  expiry: string | null;
+  call: SignalVolumeSide | null;
+  put: SignalVolumeSide | null;
+  warnings: string[];
 }
 
 export interface SignalVolumeResponse {
   underlying: string;
+  /** The underlying's latest price. */
   price: { value: number; time: string } | null;
-  /** Listed expirations; `volume` = the at-the-money call and put's volume in their latest session, for the nearest ones (null = not checked). */
+  /** Expirations listed now (for the picker); `volume` = their at-the-money call + put volume in the latest session asked for (null = not checked). */
   expiries: Array<{ date: string; volume: number | null }>;
-  /** The checked expiration whose at-the-money call and put traded most. */
+  /** The latest session's most traded expiration. */
   mostTraded: string | null;
-  /** The expiration the volumes are for: the requested one if listed, else the most traded. */
-  expiry: string | null;
-  call: SignalVolumeSide | null;
-  put: SignalVolumeSide | null;
+  /** The sessions asked for, oldest first; bars of any other session have no option volume. */
+  sessions: SignalSession[];
   generatedAt: string;
   warnings: string[];
 }
