@@ -3,7 +3,7 @@ import { loadDotEnv } from './env.ts';
 import { UserStore } from './auth/db.ts';
 import { createApp } from './app.ts';
 import { massiveClient } from './data/massive.ts';
-import { createOptionChain } from './optionChain.ts';
+import { createOptionsService } from './optionChain.ts';
 import { createMarket } from './data/market.ts';
 import { externalProvider, massiveProvider, yahooProvider, type Provider } from './data/providers.ts';
 import { LiveHub } from './shares/live.ts';
@@ -24,8 +24,8 @@ const ticks = config.massiveApiKey ? new TickStream(config.massiveApiKey, config
 // Live option ticks: a second Massive connection (options socket), only when switched on.
 const optionTicks = config.massiveApiKey && config.massiveOptionsStream ? new TickStream(config.massiveApiKey, config.massiveOptionsStreamUrl ?? MASSIVE_OPTIONS_URL) : null;
 const market = createMarket(providers);
-const chain = config.massiveApiKey ? createOptionChain(massiveClient(config.massiveApiKey), market) : null;
-const app = createApp({ config, store, market, shares, live, ticks, optionTicks, chain });
+const options = config.massiveApiKey ? createOptionsService(massiveClient(config.massiveApiKey), market) : null;
+const app = createApp({ config, store, market, shares, live, ticks, optionTicks, chain: options?.chain ?? null, signalVolume: options?.signalVolume ?? null });
 
 const server = app.listen(config.port, () => {
   live.attach(server);

@@ -18,9 +18,9 @@ import { MarketDataError, type Market } from './data/market.ts';
 import { MassiveError } from './data/massive.ts';
 import type { TickStream } from './data/stream.ts';
 import { computeLevels, RequestError } from './levels.ts';
-import type { OptionChainFn } from './optionChain.ts';
+import type { OptionChainFn, SignalVolumeFn } from './optionChain.ts';
 
-export interface AppDeps { config: Config; store: UserStore; market: Market; shares?: SharesStore; live?: LiveHub | null; ticks?: TickStream | null; optionTicks?: TickStream | null; chain?: OptionChainFn | null; now?: () => number }
+export interface AppDeps { config: Config; store: UserStore; market: Market; shares?: SharesStore; live?: LiveHub | null; ticks?: TickStream | null; optionTicks?: TickStream | null; chain?: OptionChainFn | null; signalVolume?: SignalVolumeFn | null; now?: () => number }
 
 const levelsSchema = z.object({
   symbol: z.string().trim().min(1).max(SYMBOL_MAX),
@@ -64,7 +64,7 @@ const patchUserSchema = z.object({ password: z.string().min(8).max(200).optional
 const wrap = (fn: (req: AuthedRequest, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => fn(req as AuthedRequest, res).catch(next);
 
-export function createApp({ config, store, market, shares, live = null, ticks = null, optionTicks = null, chain = null, now }: AppDeps) {
+export function createApp({ config, store, market, shares, live = null, ticks = null, optionTicks = null, chain = null, signalVolume = null, now }: AppDeps) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -115,6 +115,13 @@ export function createApp({ config, store, market, shares, live = null, ticks = 
     const underlying = typeof req.query.underlying === 'string' ? req.query.underlying : '';
     const expiry = typeof req.query.expiry === 'string' ? req.query.expiry : null;
     res.json(await chain(underlying, expiry));
+  }));
+
+  /** The at-the-money call and put volume the Buy Calls / Buy Puts signals read on a stock chart (thinkorswim's GetATMOption). */
+  app.get('/api/options/signal-volume', auth, wrap(async (req, res) => {
+    if (!signalVolume) return res.status(503).json({ error: 'The option signals need MASSIVE_API_KEY on the server' });
+    const q = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : '');
+    res.json(await signalVolume(q('symbol'), q('tf'), q('expiry') || null));
   }));
 
   /**

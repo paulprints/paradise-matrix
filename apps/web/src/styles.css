@@ -415,3 +415,7 @@ a.btn.primary { color: var(--plate); }
 .chain-pick:hover, .chain-pick:focus-visible { border-color: var(--rule); background: var(--plate-3); }
 .chain-pick.on { border-color: var(--ink); color: var(--ink); }
 @media (max-width: 600px) { .chain-panel { width: auto; } }
+
+/* Signal settings (Options popover, stock charts) */
+.sig-note { font-size: var(--step--1); }
+.sig-note.alert { color: var(--alert); }

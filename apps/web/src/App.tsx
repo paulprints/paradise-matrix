@@ -18,6 +18,7 @@ import { parseShareRoute, viewFromConfig } from './share/route.ts';
 import { usePresence } from './share/usePresence.ts';
 import { useShare } from './share/useShare.ts';
 import { useChart } from './useChart.ts';
+import { useSignalVolume } from './useSignalVolume.ts';
 import { useLevels } from './useLevels.ts';
 import { useTpo } from './useTpo.ts';
 import { loadTpo, saveTpo, type TpoSettings } from './lib/tpo.ts';
@@ -75,12 +76,19 @@ export function App() {
   useEffect(() => { if (share.info) setViewState((v) => ({ ...v, ...viewFromConfig(share.info!.config) })); }, [share.info?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (share.info) document.title = `${share.info.title} · Paradise Matrix`; }, [share.info?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const setView = useCallback((patch: Partial<ViewState>) => { setRow(null); setViewState((v) => ({ ...v, ...patch })); }, []);
+  // A new symbol goes back to its own most traded expiration for the signals.
+  const setView = useCallback((patch: Partial<ViewState>) => {
+    setRow(null);
+    setViewState((v) => ({ ...v, ...patch, ...(patch.symbol !== undefined && patch.symbol !== v.symbol && !('sigExpiry' in patch) ? { sigExpiry: null } : {}) }));
+  }, []);
   // On a shared chart, wait for the share before loading anything (its symbol and settings).
   const onMatrix = !!user && page === 'matrix' && (!route || !!share.info);
   const ladder = useLevels(view, onMatrix && view.view === 'ladder');
   const chart = useChart(view, onMatrix && view.view === 'chart');
   const tpo = useTpo(view.symbol, tpoSettings, onMatrix && view.view === 'chart' && view.tpo);
+  // Buy Calls / Buy Puts read the at-the-money option volume: stock charts only (indices included), live view only.
+  const stockChart = chart.state?.instrument.kind === 'equity';
+  const sigVol = useSignalVolume(view.symbol, view.chartTf, view.sigExpiry, onMatrix && view.view === 'chart' && !!stockChart && (view.sigCalls || view.sigPuts));
   const tpoProp = useMemo(() => (view.tpo ? { data: tpo.data, settings: tpoSettings } : null), [view.tpo, tpo.data, tpoSettings]);
   const mySource = useMemo(() => personalSource(view.symbol), [view.symbol]);
   const draw = useDrawings(route ? share.source : mySource, handles, onMatrix && view.view === 'chart');
@@ -165,7 +173,7 @@ export function App() {
           theme={theme} onTheme={() => setTheme(theme === 'plate' ? 'paper' : 'plate')}
           onAdmin={() => setPage('members')} onSignOut={() => { api.logout(); setUser(null); }}
           symbolLocked={!!route}
-          optionChart={chart.state?.instrument.kind === 'option'}
+          signalInfo={stockChart ? sigVol : null}
           tpo={tpoSettings} setTpo={setTpo} candles={candles} setCandles={setCandles}
           share={route ? undefined : <ShareMenu view={view} drawings={view.view === 'chart' ? draw.drawings : []} />}
         />
@@ -185,7 +193,7 @@ export function App() {
               scope={route ? 'on this shared chart, for everyone' : `on ${view.symbol}`}
             />}
             <div className="chart-wrap">
-              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} signals={chart.state.instrument.kind === 'option' ? { calls: view.sigCalls, puts: view.sigPuts } : null} />
+              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} signals={stockChart ? { calls: view.sigCalls, puts: view.sigPuts, volume: sigVol.data } : null} />
               {draw.textPrompt && (
                 <input
                   className="text-prompt" style={{ left: draw.textPrompt.x, top: draw.textPrompt.y - 14 }} autoFocus maxLength={200}

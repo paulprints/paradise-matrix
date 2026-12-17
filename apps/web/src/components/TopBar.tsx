@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { TIMEFRAMES, type BarRef, type LevelGroup, type Timeframe, type User } from '@paradise/contract';
+import { TIMEFRAMES, type BarRef, type LevelGroup, type SignalVolumeResponse, type Timeframe, type User } from '@paradise/contract';
 import type { ViewState } from '../lib/view.ts';
 import { liveText } from '../lib/format.ts';
 import { TPO_BLOCKS } from '@paradise/contract';
@@ -22,8 +22,8 @@ interface Props {
   last: { time: string; generatedAt: string; tz: string } | null;
   /** On a shared chart the instrument is fixed. */
   symbolLocked?: boolean;
-  /** The chart shows an option contract (its signal toggles appear in Options). */
-  optionChart?: boolean;
+  /** On a stock chart: the option volume the Buy Calls / Buy Puts signals read (their toggles and expiration appear in Options). */
+  signalInfo?: { data: SignalVolumeResponse | null; error: string | null; loading: boolean } | null;
   /** Extra controls before the account menu (the Share menu). */
   share?: ReactNode;
   tpo: TpoSettings;
@@ -60,7 +60,7 @@ export function Popover({ label, children, wide, onOpen, className, panelClass }
   );
 }
 
-export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, last, symbolLocked, optionChart, share, tpo, setTpo, candles, setCandles }: Props) {
+export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, last, symbolLocked, signalInfo, share, tpo, setTpo, candles, setCandles }: Props) {
   const [symbol, setSymbol] = useState(view.symbol);
   useEffect(() => setSymbol(view.symbol), [view.symbol]);
 
@@ -131,11 +131,7 @@ export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, 
           </label>
         ))}
         <label className="toggle"><input type="checkbox" checked={view.developing} onChange={(e) => setView({ developing: e.target.checked })} disabled={!!view.asOf} />Developing levels (live only)</label>
-        {optionChart && view.view === 'chart' && <>
-          <h4>Signals (option charts)</h4>
-          <label className="toggle"><input type="checkbox" checked={view.sigCalls} onChange={(e) => setView({ sigCalls: e.target.checked })} />Buy Calls</label>
-          <label className="toggle"><input type="checkbox" checked={view.sigPuts} onChange={(e) => setView({ sigPuts: e.target.checked })} />Buy Puts</label>
-        </>}
+        {signalInfo && view.view === 'chart' && <SignalSettings view={view} setView={setView} info={signalInfo} />}
         <h4>Heat</h4>
         <div className="seg" role="group" aria-label="Heat">
           <button aria-pressed={!view.heat} onClick={() => setView({ heat: false })}>Off</button>
@@ -267,6 +263,36 @@ function CandleColorsPicker({ candles, setCandles }: { candles: CandleColors; se
         ))}
       </div>
       {Object.keys(candles).length > 0 && <button className="btn quiet" onClick={() => setCandles({})}>Reset to theme</button>}
+    </>
+  );
+}
+
+const shortDate = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit', timeZone: 'UTC' });
+const fmtVol = (v: number | null) => (v === null ? '' : ` · ${v.toLocaleString()} traded`);
+
+/** Buy Calls / Buy Puts toggles and the expiration whose at-the-money option volume they read (thinkorswim's expirationDate input). */
+function SignalSettings({ view, setView, info }: { view: ViewState; setView: (p: Partial<ViewState>) => void; info: { data: SignalVolumeResponse | null; error: string | null; loading: boolean } }) {
+  const d = info.data;
+  const on = view.sigCalls || view.sigPuts;
+  const most = d?.mostTraded ?? null;
+  return (
+    <>
+      <h4>Signals</h4>
+      <label className="toggle"><input type="checkbox" checked={view.sigCalls} onChange={(e) => setView({ sigCalls: e.target.checked })} />Buy Calls</label>
+      <label className="toggle"><input type="checkbox" checked={view.sigPuts} onChange={(e) => setView({ sigPuts: e.target.checked })} />Buy Puts</label>
+      {on && <>
+        <label className="field compact" title="The option expiration whose at-the-money call and put volume the signals read">
+          <span className="muted">Expiration</span>
+          <select value={view.sigExpiry ?? ''} onChange={(e) => setView({ sigExpiry: e.target.value || null })} aria-label="Signal option expiration" disabled={!d}>
+            <option value="">{most ? `Most traded (${shortDate(most)})` : 'Most traded'}</option>
+            {d?.expiries.map((x) => <option key={x.date} value={x.date}>{shortDate(x.date)}{fmtVol(x.volume)}</option>)}
+          </select>
+        </label>
+        {info.loading && !d && <div className="muted sig-note">Finding the most traded expiration…</div>}
+        {info.error && <div className="sig-note alert">{info.error}</div>}
+        {d && (d.call || d.put) && <div className="muted sig-note">Volume from {[d.call?.label, d.put?.label].filter(Boolean).join(' and ')}</div>}
+        {d?.warnings.map((w) => <div key={w} className="muted sig-note">{w}</div>)}
+      </>}
     </>
   );
 }
