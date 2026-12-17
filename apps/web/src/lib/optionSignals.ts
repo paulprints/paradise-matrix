@@ -1,5 +1,5 @@
 /**
- * "Buy Calls" / "Buy Puts" signals for option contract charts, ported from Paul's two thinkorswim studies.
+ * "Buy Calls" / "Buy Puts" signals for stock charts, ported from Paul's two thinkorswim studies.
  * The conditions are the studies' own, unchanged:
  *
  *   ATR   = MovingAverage(WILDERS, TrueRange(high, close, low), 5)
@@ -10,14 +10,25 @@
  *   Buy Calls: close > open and volume < 10 and m < 0 and high < ma and range < ATR and open < close[4]
  *   Buy Puts:  close < open and volume > 10 and m > 0 and high > ma and range > ATR and open > close[4]
  *
- * One deliberate change: the studies ran on the underlying's chart and read the volume of the at-the-money
- * option for a typed-in expiration (GetATMOption). On an option chart the contract itself is the instrument,
- * so `volume` is this chart's own bar volume and there is no expiration input.
+ * Prices are the stock chart's own bars. `volume` is the at-the-money option's volume, as in the studies:
+ * volume(GetATMOption(GetUnderlyingSymbol(), expirationDate, CALL)) for Buy Calls and the PUT for Buy Puts.
+ * The server picks that contract (at the current price, for the chosen expiration) and sends its volume bars.
  *
  * As in thinkorswim, a signal needs every input to exist: nothing fires before the 100th bar (the MA),
- * and the newest bar's signal can come and go while that bar is still forming.
+ * nor on bars older than the option's own history, and the newest bar's signal can come and go while it forms.
  */
-export interface SignalBar { o: number; h: number; l: number; c: number; v: number }
+export interface SignalBar { o: number; h: number; l: number; c: number }
+
+/**
+ * The option's volume on each stock bar (matched by bar start). A bar with no option row had no trades: 0.
+ * Bars before the option's first row are unknown (NaN): it may not have been listed yet, or history ends there.
+ */
+export function alignVolume(times: readonly number[], option: ReadonlyArray<readonly [number, number]> | null | undefined): number[] {
+  if (!option?.length) return times.map(() => NaN);
+  const byT = new Map(option.map(([t, v]) => [t, v]));
+  const first = option[0]![0];
+  return times.map((t) => (t < first ? NaN : byT.get(t) ?? 0));
+}
 export interface OptionSignal { index: number; kind: 'calls' | 'puts' }
 
 export const SIGNAL_LEN = { atr: 5, ma: 100, m: 6, lookback: 4, volume: 10 } as const;
@@ -69,7 +80,8 @@ export function wma(xs: readonly number[], length: number): number[] {
   return out;
 }
 
-export function optionSignals(bars: readonly SignalBar[]): OptionSignal[] {
+/** `callVolume` / `putVolume`: the at-the-money call's and put's volume on each bar (see alignVolume). */
+export function optionSignals(bars: readonly SignalBar[], callVolume: readonly number[], putVolume: readonly number[]): OptionSignal[] {
   const { atr: atrLen, ma: maLen, m: mLen, lookback, volume: volLimit } = SIGNAL_LEN;
   const atr = wilders(trueRange(bars), atrLen);
   const ma = sma(bars.map((b) => b.c), maLen);
@@ -81,9 +93,10 @@ export function optionSignals(bars: readonly SignalBar[]): OptionSignal[] {
     const m = (mLen * (w[i]! - a[i]!)) / (mLen - 1);
     const range = b.h - b.l;
     const c4 = bars[i - lookback]!.c;
-    if (![atr[i]!, ma[i]!, m, range, c4, b.o, b.c, b.v].every(Number.isFinite)) continue;
-    if (b.c > b.o && b.v < volLimit && m < 0 && b.h < ma[i]! && range < atr[i]! && b.o < c4) out.push({ index: i, kind: 'calls' });
-    if (b.c < b.o && b.v > volLimit && m > 0 && b.h > ma[i]! && range > atr[i]! && b.o > c4) out.push({ index: i, kind: 'puts' });
+    if (![atr[i]!, ma[i]!, m, range, c4, b.o, b.c].every(Number.isFinite)) continue;
+    const cv = callVolume[i] ?? NaN, pv = putVolume[i] ?? NaN;
+    if (Number.isFinite(cv) && b.c > b.o && cv < volLimit && m < 0 && b.h < ma[i]! && range < atr[i]! && b.o < c4) out.push({ index: i, kind: 'calls' });
+    if (Number.isFinite(pv) && b.c < b.o && pv > volLimit && m > 0 && b.h > ma[i]! && range > atr[i]! && b.o > c4) out.push({ index: i, kind: 'puts' });
   }
   return out;
 }

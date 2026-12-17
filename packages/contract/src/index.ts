@@ -120,6 +120,31 @@ export interface OptionChainRow {
   put: string | null;
 }
 
+/** One at-the-money contract whose volume the Buy Calls / Buy Puts signals read. */
+export interface SignalVolumeSide {
+  /** Massive symbol (O:…) and how the symbol box writes it. */
+  symbol: string;
+  label: string;
+  strike: number;
+  /** [bar start (unix s), volume] on the chart's timeframe grid, oldest first; periods with no trades have no row. */
+  bars: Array<[number, number]>;
+}
+
+export interface SignalVolumeResponse {
+  underlying: string;
+  price: { value: number; time: string } | null;
+  /** Listed expirations; `volume` = the at-the-money call and put's volume in their latest session, for the nearest ones (null = not checked). */
+  expiries: Array<{ date: string; volume: number | null }>;
+  /** The checked expiration whose at-the-money call and put traded most. */
+  mostTraded: string | null;
+  /** The expiration the volumes are for: the requested one if listed, else the most traded. */
+  expiry: string | null;
+  call: SignalVolumeSide | null;
+  put: SignalVolumeSide | null;
+  generatedAt: string;
+  warnings: string[];
+}
+
 export interface OptionChainResponse {
   underlying: string;
   /** Last price of the underlying, when it could be fetched (used to centre the chain). */

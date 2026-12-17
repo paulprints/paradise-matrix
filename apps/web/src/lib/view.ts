@@ -21,9 +21,10 @@ export interface ViewState {
   zoom: number;
   /** TPO profiles on the chart (their settings are kept per browser). */
   tpo: boolean;
-  /** Option charts only: the Buy Calls and Buy Puts signals. */
+  /** Stock charts: the Buy Calls and Buy Puts signals, and the option expiration whose at-the-money volume they read (null = most traded). */
   sigCalls: boolean;
   sigPuts: boolean;
+  sigExpiry: string | null;
 }
 
 export const DEFAULT_VIEW: ViewState = {
@@ -41,6 +42,7 @@ export const DEFAULT_VIEW: ViewState = {
   tpo: false,
   sigCalls: true,
   sigPuts: true,
+  sigExpiry: null,
 };
 
 const GROUPS: LevelGroup[] = ['structure', 'range', 'termination', 'profile'];
@@ -70,6 +72,8 @@ export function parseView(search: string): ViewState {
   v.tpo = q.get('tpo') === '1';
   v.sigCalls = q.get('bc') !== '0';
   v.sigPuts = q.get('bp') !== '0';
+  const sx = q.get('sx');
+  if (sx && /^\d{4}-\d{2}-\d{2}$/.test(sx)) v.sigExpiry = sx;
   return v;
 }
 
@@ -89,5 +93,6 @@ export function serializeView(v: ViewState): string {
   if (v.tpo) q.set('tpo', '1');
   if (!v.sigCalls) q.set('bc', '0');
   if (!v.sigPuts) q.set('bp', '0');
+  if (v.sigExpiry) q.set('sx', v.sigExpiry);
   return `?${q.toString()}`;
 }

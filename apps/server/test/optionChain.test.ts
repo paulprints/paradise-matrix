@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { massiveClient } from '../src/data/massive.ts';
 import { staticProvider } from '../src/data/providers.ts';
 import { createMarket } from '../src/data/market.ts';
-import { createOptionChain } from '../src/optionChain.ts';
+import { atTheMoney, createOptionChain, createOptionsService, underlyingForChart } from '../src/optionChain.ts';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { UserStore } from '../src/auth/db.ts';
@@ -158,5 +158,113 @@ describe('GET /api/options/chain', () => {
       expect(res.status).toBe(503);
       expect((await res.json()).error).toMatch(/MASSIVE_API_KEY/);
     } finally { await s.close(); }
+  });
+});
+
+describe('signal volume (GetATMOption for the stock-chart signals)', () => {
+  // 16 Dec 2026, 20:00 UTC (after the close). Expirations 17 Dec, 18 Dec, 15 Jan; QQQ last 638.9.
+  const SNOW = Date.parse('2026-12-16T20:00:00Z') / 1000;
+  const ref = (exp: string, strikes: number[], root = 'QQQ') => strikes.flatMap((k) => (['call', 'put'] as const).map((t) =>
+    c(`O:${root}${exp.slice(2).replace(/-/g, '')}${t === 'call' ? 'C' : 'P'}${String(k * 1000).padStart(8, '0')}`, t, k, exp)));
+  const LISTED: Record<string, any[]> = {
+    '2026-12-17': ref('2026-12-17', [637, 638, 639, 640]),
+    '2026-12-18': [...ref('2026-12-18', [635, 640]), ...ref('2026-12-18', [639], 'QQQ1')], // adjusted root nearer the money: not used
+    '2027-01-15': ref('2027-01-15', [630, 640]),
+  };
+  /** Last-session volume of each contract (daily bars). */
+  const DAILY: Record<string, number> = { 'O:QQQ261217C00639000': 900, 'O:QQQ261217P00639000': 800, 'O:QQQ261218C00640000': 3000, 'O:QQQ261218P00640000': 100, 'O:QQQ270115C00640000': 50, 'O:QQQ270115P00640000': 50 };
+
+  function fake() {
+    const calls: { url: string; auth: string | null }[] = [];
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      calls.push({ url, auth: new Headers(init?.headers).get('Authorization') });
+      const u = new URL(url), q = u.searchParams;
+      const day = /\/v2\/aggs\/ticker\/([^/]+)\/range\/1\/day\//.exec(u.pathname);
+      if (day) { const occ = decodeURIComponent(day[1]!); return new Response(JSON.stringify({ status: 'OK', results: occ in DAILY ? [{ t: 0, o: 1, h: 1, l: 1, c: 1, v: DAILY[occ] }] : [] })); }
+      if (q.get('expiration_date')) return new Response(JSON.stringify({ status: 'OK', results: LISTED[q.get('expiration_date')!] ?? [] }));
+      return new Response(JSON.stringify({ status: 'OK', results: Object.values(LISTED).flat().filter((r) => r.contract_type === 'call') }));
+    };
+    return { calls, client: massiveClient(KEY, fetchImpl) };
+  }
+  const t5 = (hhmm: string) => Date.parse(`2026-12-16T${hhmm}:00Z`) / 1000; // UTC; 14:30Z = 09:30 ET
+  const optBars = (v: number) => [{ t: t5('14:30'), o: 2, h: 2, l: 2, c: 2, v }, { t: t5('14:40'), o: 2, h: 2, l: 2, c: 2, v: v + 1 }];
+  const market = () => createMarket([staticProvider('fx', {
+    'QQQ:D': [{ t: SNOW - 86400, o: 638.9, h: 638.9, l: 638.9, c: 638.9, v: 1 }],
+    'O:QQQ261218C00640000:5m': optBars(4), 'O:QQQ261218P00640000:5m': optBars(40),
+    'O:QQQ261217C00639000:5m': optBars(1), 'O:QQQ261217P00639000:5m': optBars(2),
+  })]);
+
+  it('defaults to the expiration whose at-the-money call and put traded most, and reads their volume bars', async () => {
+    const m = fake();
+    const r = await createOptionsService(m.client, market(), () => SNOW).signalVolume('qqq', '5m');
+    expect(r.expiries).toEqual([{ date: '2026-12-17', volume: 1700 }, { date: '2026-12-18', volume: 3100 }, { date: '2027-01-15', volume: 100 }]);
+    expect([r.mostTraded, r.expiry]).toEqual(['2026-12-18', '2026-12-18']);
+    // ATM at 638.9 on 18 Dec: QQQ 640 (the QQQ1 639 adjusted contract is nearer but not the standard root).
+    expect(r.call).toEqual({ symbol: 'O:QQQ261218C00640000', label: 'QQQ 12/18/26 640C', strike: 640, bars: [[t5('14:30'), 4], [t5('14:40'), 5]] });
+    expect(r.put?.bars).toEqual([[t5('14:30'), 40], [t5('14:40'), 41]]);
+    expect(r.warnings).toEqual([]);
+    for (const call of m.calls) { expect(call.url).not.toContain(KEY); expect(call.auth).toBe(`Bearer ${KEY}`); }
+  });
+
+  it('uses the chosen expiration (thinkorswim\'s expirationDate input), and says so when it is not listed', async () => {
+    const svc = createOptionsService(fake().client, market(), () => SNOW);
+    const r = await svc.signalVolume('QQQ', '5m', '2026-12-17');
+    expect([r.expiry, r.call?.label, r.put?.label]).toEqual(['2026-12-17', 'QQQ 12/17/26 639C', 'QQQ 12/17/26 639P']);
+    const r2 = await svc.signalVolume('QQQ', '5m', '2026-12-25');
+    expect(r2.expiry).toBe('2026-12-18');
+    expect(r2.warnings[0]).toMatch(/2026-12-25 is not a listed QQQ expiration; using 2026-12-18/);
+  });
+
+  it('caches the most-traded scan for an hour', async () => {
+    const m = fake();
+    const svc = createOptionsService(m.client, market(), () => SNOW);
+    await svc.signalVolume('QQQ', '5m');
+    const n = m.calls.length;
+    await svc.signalVolume('QQQ', '5m', '2026-12-17');
+    expect(m.calls.filter((x) => x.url.includes('/range/1/day/')).length).toBe(m.calls.slice(0, n).filter((x) => x.url.includes('/range/1/day/')).length);
+  });
+
+  it('refuses symbols without options and bad timeframes', async () => {
+    const svc = createOptionsService(fake().client, market(), () => SNOW);
+    await expect(svc.signalVolume('NQ=F', '5m')).rejects.toThrow(/no listed options/);
+    await expect(svc.signalVolume('QQQ', '2m')).rejects.toThrow(/timeframe/);
+  });
+
+  it.each([['QQQ', 'QQQ'], ['^GSPC', 'SPX'], ['^NDX', 'NDX'], ['BRK-B', 'BRK.B'], ['NQ=F', null], ['BTC-USD', null], ['^DJI', null], ['O:QQQ261218C00640000', null], ['AAPL 12/18/26 330C', null]])(
+    'a %s chart reads %s options', (sym, u) => expect(underlyingForChart(sym)).toBe(u));
+
+  it('picks the standard root at the money', () => {
+    const rows = [
+      { strike: 639, root: 'QQQ1', standard: false, call: 'x1', put: 'y1' },
+      { strike: 635, root: 'QQQ', standard: true, call: 'a', put: 'b' },
+      { strike: 640, root: 'QQQ', standard: true, call: 'c', put: null },
+    ];
+    expect(atTheMoney(rows, 638.9, 'call', 'QQQ')?.call).toBe('c');
+    expect(atTheMoney(rows, 638.9, 'put', 'QQQ')?.put).toBe('b');
+    expect(atTheMoney([{ strike: 6975, root: 'SPXW', standard: true, call: 'w', put: 'w' }], 6974, 'call', 'SPX')?.call).toBe('w');
+  });
+
+  it('GET /api/options/signal-volume needs a sign-in and answers 503 without a key', async () => {
+    const config = loadConfig({ NODE_ENV: 'test', DATA_PROVIDERS: 'yahoo' });
+    const store = await UserStore.open(':memory:');
+    await store.create('alice', 'password-aaa');
+    for (const withKey of [true, false]) {
+      const svc = createOptionsService(fake().client, market(), () => SNOW);
+      const app = createApp({ config, store, market: market(), signalVolume: withKey ? svc.signalVolume : null });
+      const http = app.listen(0);
+      await new Promise((r) => http.once('listening', r));
+      const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+      try {
+        expect((await fetch(`${base}/api/options/signal-volume?symbol=QQQ&tf=5m`)).status).toBe(401);
+        const token = (await (await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'alice', password: 'password-aaa' }) })).json()).token;
+        const res = await fetch(`${base}/api/options/signal-volume?symbol=QQQ&tf=5m`, { headers: { Authorization: `Bearer ${token}` } });
+        if (withKey) {
+          expect(res.status).toBe(200);
+          expect((await res.json()).expiry).toBe('2026-12-18');
+          expect((await fetch(`${base}/api/options/signal-volume?symbol=NQ%3DF&tf=5m`, { headers: { Authorization: `Bearer ${token}` } })).status).toBe(400);
+        } else expect(res.status).toBe(503);
+      } finally { http.closeAllConnections(); http.close(); }
+    }
+    await store.close();
   });
 });

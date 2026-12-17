@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, type IChartApi, type ISeriesMarkersPluginApi, type SeriesMarker, type ISeriesApi, type MouseEventParams, type Time, type UTCTimestamp } from 'lightweight-charts';
-import type { LevelGroup, TpoResponse } from '@paradise/contract';
+import type { LevelGroup, SignalVolumeResponse, TpoResponse } from '@paradise/contract';
 import { contribution, zoneOf, type HeatRow, type HeatStyle } from '../lib/heat.ts';
 import { decimalsForTick, formatBarTime, formatPrice, formatTick } from '../lib/format.ts';
 import { reducedMotion } from '../lib/motion.ts';
@@ -13,7 +13,7 @@ import { RenderModel } from './model.ts';
 import { intervalAt, type ChartState } from './state.ts';
 import { readPalette, withAlpha, type Palette } from './theme.ts';
 import { barSpan, logicalToTime } from './time.ts';
-import { optionSignals } from '../lib/optionSignals.ts';
+import { alignVolume, optionSignals } from '../lib/optionSignals.ts';
 
 export interface ChartHandles {
   chart: IChartApi;
@@ -35,8 +35,8 @@ interface Props {
   tpo?: { data: TpoResponse | null; settings: TpoSettings } | null;
   /** The member's own candle colors (unset parts follow the theme). */
   candles?: CandleColors;
-  /** Buy Calls / Buy Puts signals; only passed for option contract charts. */
-  signals?: { calls: boolean; puts: boolean } | null;
+  /** Buy Calls / Buy Puts signals on a stock chart, with the at-the-money option volume they read (null until it arrives). */
+  signals?: { calls: boolean; puts: boolean; volume: SignalVolumeResponse | null } | null;
 }
 
 /** thinkorswim's dark_green and dark_red, lifted a little so they read on both themes. */
@@ -214,20 +214,20 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     c.levels.invalidate();
   }, [state, groups, heat, heatStyle]);
 
-  // Option signals (Buy Calls / Buy Puts), recomputed with the bars; set after the data effect so the times exist.
-  const sigCalls = !!signals?.calls, sigPuts = !!signals?.puts;
+  // Buy Calls / Buy Puts, recomputed with the bars and the option volume; set after the data effect so the times exist.
+  const sigCalls = !!signals?.calls, sigPuts = !!signals?.puts, sigVolume = signals?.volume ?? null;
   useEffect(() => {
     const c = h.current;
     if (!c) return;
-    if (!sigCalls && !sigPuts) return void c.markers.setMarkers([]);
-    const bars = state.bars;
+    if ((!sigCalls && !sigPuts) || !sigVolume) return void c.markers.setMarkers([]);
+    const bars = state.bars, times = bars.map((b) => b.t);
     const out: SeriesMarker<Time>[] = [];
-    for (const s of optionSignals(bars)) {
+    for (const s of optionSignals(bars, alignVolume(times, sigVolume.call?.bars), alignVolume(times, sigVolume.put?.bars))) {
       if (s.kind === 'calls' ? !sigCalls : !sigPuts) continue;
       out.push({ time: bars[s.index]!.t as UTCTimestamp, position: 'aboveBar', shape: 'arrowDown', color: SIGNAL_COLOR[s.kind], text: s.kind === 'calls' ? 'Buy Calls' : 'Buy Puts' });
     }
     c.markers.setMarkers(out);
-  }, [state.bars, sigCalls, sigPuts]);
+  }, [state.bars, sigCalls, sigPuts, sigVolume]);
 
   return (
     <>
