@@ -76,7 +76,7 @@ export const api = {
   logout: () => tokenStore.clear(),
   levels: (req: LevelsRequest, signal?: AbortSignal) => request<LevelsResponse>('POST', '/levels', req, signal),
   chart: (req: ChartRequest, signal?: AbortSignal) => request<ChartResponse>('POST', '/chart', req, signal),
-  signalVolume: (symbol: string, tf: string, expiry?: string | null, signal?: AbortSignal) => request<SignalVolumeResponse>('GET', `/options/signal-volume?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ''}`, undefined, signal),
+  signalVolume: (symbol: string, tf: string, expiry: string | null, dates: readonly string[], signal?: AbortSignal) => request<SignalVolumeResponse>('GET', `/options/signal-volume?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ''}${dates.length ? `&dates=${dates.join(',')}` : ''}`, undefined, signal),
   optionChain: (underlying: string, expiry?: string | null, signal?: AbortSignal) => request<OptionChainResponse>('GET', `/options/chain?underlying=${encodeURIComponent(underlying)}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ''}`, undefined, signal),
   tpo: (req: TpoRequest, signal?: AbortSignal) => request<TpoResponse>('POST', '/tpo', req, signal),
   drawings: (symbol: string, signal?: AbortSignal) => request<DrawingsResponse>('GET', `/drawings?symbol=${encodeURIComponent(symbol)}`, undefined, signal),

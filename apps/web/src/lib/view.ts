@@ -25,6 +25,8 @@ export interface ViewState {
   sigCalls: boolean;
   sigPuts: boolean;
   sigExpiry: string | null;
+  /** 'latest': signals on the latest session only. 'days': earlier sessions too, each from its own day's contracts. */
+  sigLookback: 'latest' | 'days';
 }
 
 export const DEFAULT_VIEW: ViewState = {
@@ -43,6 +45,7 @@ export const DEFAULT_VIEW: ViewState = {
   sigCalls: true,
   sigPuts: true,
   sigExpiry: null,
+  sigLookback: 'latest',
 };
 
 const GROUPS: LevelGroup[] = ['structure', 'range', 'termination', 'profile'];
@@ -74,6 +77,7 @@ export function parseView(search: string): ViewState {
   v.sigPuts = q.get('bp') !== '0';
   const sx = q.get('sx');
   if (sx && /^\d{4}-\d{2}-\d{2}$/.test(sx)) v.sigExpiry = sx;
+  if (q.get('sl') === 'days') v.sigLookback = 'days';
   return v;
 }
 
@@ -94,5 +98,6 @@ export function serializeView(v: ViewState): string {
   if (!v.sigCalls) q.set('bc', '0');
   if (!v.sigPuts) q.set('bp', '0');
   if (v.sigExpiry) q.set('sx', v.sigExpiry);
+  if (v.sigLookback === 'days') q.set('sl', 'days');
   return `?${q.toString()}`;
 }

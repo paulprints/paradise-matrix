@@ -117,11 +117,12 @@ export function createApp({ config, store, market, shares, live = null, ticks = 
     res.json(await chain(underlying, expiry));
   }));
 
-  /** The at-the-money call and put volume the Buy Calls / Buy Puts signals read on a stock chart (thinkorswim's GetATMOption). */
+  /** The at-the-money call and put volume the Buy Calls / Buy Puts signals read on a stock chart (thinkorswim's GetATMOption), per session. */
   app.get('/api/options/signal-volume', auth, wrap(async (req, res) => {
     if (!signalVolume) return res.status(503).json({ error: 'The option signals need MASSIVE_API_KEY on the server' });
     const q = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : '');
-    res.json(await signalVolume(q('symbol'), q('tf'), q('expiry') || null));
+    // dates: the trading sessions (YYYY-MM-DD, comma-separated) to work out, each from its own day's contracts.
+    res.json(await signalVolume(q('symbol'), q('tf'), q('expiry') || null, q('dates') ? q('dates').split(',') : null));
   }));
 
   /**

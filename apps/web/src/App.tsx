@@ -19,6 +19,10 @@ import { usePresence } from './share/usePresence.ts';
 import { useShare } from './share/useShare.ts';
 import { useChart } from './useChart.ts';
 import { useSignalVolume } from './useSignalVolume.ts';
+import { latestSessions } from './lib/optionSignals.ts';
+
+/** Sessions the "each day" lookback works out (the server's limit). */
+const SIGNAL_SESSIONS = 10;
 import { useLevels } from './useLevels.ts';
 import { useTpo } from './useTpo.ts';
 import { loadTpo, saveTpo, type TpoSettings } from './lib/tpo.ts';
@@ -87,8 +91,17 @@ export function App() {
   const chart = useChart(view, onMatrix && view.view === 'chart');
   const tpo = useTpo(view.symbol, tpoSettings, onMatrix && view.view === 'chart' && view.tpo);
   // Buy Calls / Buy Puts read the at-the-money option volume: stock charts only (indices included), live view only.
+  // Each session reads its own day's contracts: the latest session only by default, or the last SIGNAL_SESSIONS.
+  // Weekly and monthly bars span many days' contracts, so they get no signals.
   const stockChart = chart.state?.instrument.kind === 'equity';
-  const sigVol = useSignalVolume(view.symbol, view.chartTf, view.sigExpiry, onMatrix && view.view === 'chart' && !!stockChart && (view.sigCalls || view.sigPuts));
+  const signalTf = view.chartTf !== 'W' && view.chartTf !== 'M';
+  const lastBarT = chart.state?.bars[chart.state.bars.length - 1]?.t;
+  const sigDates = useMemo(() => {
+    const s = chart.state;
+    if (!s || !stockChart || !signalTf) return [];
+    return latestSessions(s.bars.map((b) => b.t), s.instrument.timezone, view.sigLookback === 'days' ? SIGNAL_SESSIONS : 1);
+  }, [lastBarT, chart.state?.bars.length, chart.state?.instrument.timezone, stockChart, signalTf, view.sigLookback]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sigVol = useSignalVolume(view.symbol, view.chartTf, view.sigExpiry, sigDates, onMatrix && view.view === 'chart' && !!stockChart && signalTf && sigDates.length > 0 && (view.sigCalls || view.sigPuts));
   const tpoProp = useMemo(() => (view.tpo ? { data: tpo.data, settings: tpoSettings } : null), [view.tpo, tpo.data, tpoSettings]);
   const mySource = useMemo(() => personalSource(view.symbol), [view.symbol]);
   const draw = useDrawings(route ? share.source : mySource, handles, onMatrix && view.view === 'chart');
@@ -173,7 +186,7 @@ export function App() {
           theme={theme} onTheme={() => setTheme(theme === 'plate' ? 'paper' : 'plate')}
           onAdmin={() => setPage('members')} onSignOut={() => { api.logout(); setUser(null); }}
           symbolLocked={!!route}
-          signalInfo={stockChart ? sigVol : null}
+          signalInfo={stockChart ? { ...sigVol, available: signalTf } : null}
           tpo={tpoSettings} setTpo={setTpo} candles={candles} setCandles={setCandles}
           share={route ? undefined : <ShareMenu view={view} drawings={view.view === 'chart' ? draw.drawings : []} />}
         />
@@ -193,7 +206,7 @@ export function App() {
               scope={route ? 'on this shared chart, for everyone' : `on ${view.symbol}`}
             />}
             <div className="chart-wrap">
-              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} signals={stockChart ? { calls: view.sigCalls, puts: view.sigPuts, volume: sigVol.data } : null} />
+              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} signals={stockChart && signalTf ? { calls: view.sigCalls, puts: view.sigPuts, volume: sigVol.data } : null} />
               {draw.textPrompt && (
                 <input
                   className="text-prompt" style={{ left: draw.textPrompt.x, top: draw.textPrompt.y - 14 }} autoFocus maxLength={200}

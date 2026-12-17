@@ -7,9 +7,11 @@ const REFRESH_MS = 60_000;
 
 /**
  * The at-the-money call and put volume the Buy Calls / Buy Puts signals read, for a stock chart.
- * `expiry` null = the most traded expiration. Off (no requests) when neither signal is shown.
+ * `expiry` null = each day's most traded expiration. `dates`: the sessions to work out, each from its own contracts.
+ * Off (no requests) when neither signal is shown.
  */
-export function useSignalVolume(symbol: string, tf: Timeframe, expiry: string | null, enabled: boolean) {
+export function useSignalVolume(symbol: string, tf: Timeframe, expiry: string | null, dates: readonly string[], enabled: boolean) {
+  const datesKey = dates.join(',');
   const [data, setData] = useState<SignalVolumeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,7 +26,7 @@ export function useSignalVolume(symbol: string, tf: Timeframe, expiry: string | 
       ctrl.abort();
       ctrl = new AbortController();
       if (first) setLoading(true);
-      api.signalVolume(symbol, tf, expiry, ctrl.signal)
+      api.signalVolume(symbol, tf, expiry, datesKey ? datesKey.split(',') : [], ctrl.signal)
         .then((r) => { setData(r); setError(null); })
         .catch((e: Error) => { if (e.name !== 'AbortError') setError(e instanceof ApiError || e.message ? e.message : 'Option volume unavailable'); })
         .finally(() => { if (first) setLoading(false); });
@@ -32,7 +34,7 @@ export function useSignalVolume(symbol: string, tf: Timeframe, expiry: string | 
     load(true);
     const id = setInterval(() => load(false), REFRESH_MS);
     return () => { clearInterval(id); ctrl.abort(); };
-  }, [symbol, tf, expiry, enabled]);
+  }, [symbol, tf, expiry, datesKey, enabled]);
 
   return { data, error, loading };
 }
