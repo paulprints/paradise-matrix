@@ -21,6 +21,9 @@ export interface ViewState {
   zoom: number;
   /** TPO profiles on the chart (their settings are kept per browser). */
   tpo: boolean;
+  /** Option charts only: the Buy Calls and Buy Puts signals. */
+  sigCalls: boolean;
+  sigPuts: boolean;
 }
 
 export const DEFAULT_VIEW: ViewState = {
@@ -36,6 +39,8 @@ export const DEFAULT_VIEW: ViewState = {
   heatStyle: 'matrix',
   zoom: 8,
   tpo: false,
+  sigCalls: true,
+  sigPuts: true,
 };
 
 const GROUPS: LevelGroup[] = ['structure', 'range', 'termination', 'profile'];
@@ -63,6 +68,8 @@ export function parseView(search: string): ViewState {
   const z = Number(q.get('z'));
   if (ZOOM_STEPS.includes(z)) v.zoom = z;
   v.tpo = q.get('tpo') === '1';
+  v.sigCalls = q.get('bc') !== '0';
+  v.sigPuts = q.get('bp') !== '0';
   return v;
 }
 
@@ -80,5 +87,7 @@ export function serializeView(v: ViewState): string {
   if (v.heatStyle !== DEFAULT_VIEW.heatStyle) q.set('hs', v.heatStyle);
   if (v.zoom !== DEFAULT_VIEW.zoom) q.set('z', String(v.zoom));
   if (v.tpo) q.set('tpo', '1');
+  if (!v.sigCalls) q.set('bc', '0');
+  if (!v.sigPuts) q.set('bp', '0');
   return `?${q.toString()}`;
 }

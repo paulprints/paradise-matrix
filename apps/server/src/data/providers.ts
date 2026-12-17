@@ -150,7 +150,10 @@ export function massiveProvider(apiKey: string, fetchImpl: FetchLike = fetch, ba
       const e = OCC_EXPIRY.exec(symbol);
       const expiryEnd = e ? Date.parse(`20${e[1]}-${e[2]}-${e[3]}T23:59:59Z`) + 5 * 3_600_000 : Infinity; // end of expiry day, ET
       const to = Math.min(clock(), expiryEnd);
-      const from = to - plan.days * 86_400_000;
+      // Massive lines multi-minute buckets up with `from`, so start on a UTC midnight: 5m/15m/30m bars then sit on
+      // their clock boundaries (09:30, 09:35 ...) instead of wherever the request happened to start.
+      const DAY_MS = 86_400_000;
+      const from = Math.floor((to - plan.days * DAY_MS) / DAY_MS) * DAY_MS;
       let results: any[];
       try {
         ({ results } = await client.getAll(`/v2/aggs/ticker/${encodeURIComponent(symbol)}/range/${plan.mult}/${plan.span}/${Math.floor(from)}/${Math.floor(to)}?adjusted=true&sort=asc&limit=50000`, MASSIVE_MAX_PAGES, signal));

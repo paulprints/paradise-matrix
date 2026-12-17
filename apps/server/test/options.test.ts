@@ -76,6 +76,16 @@ describe('massiveProvider', () => {
     expect(f.mock.calls[1]![0]).toContain('/range/1/day/');
   });
 
+  it('starts the window on a UTC midnight, so 5/15/30-minute buckets sit on their clock boundaries', async () => {
+    const f = vi.fn((_url: string) => json({ status: 'OK', results: [] }));
+    const odd = Date.parse('2026-12-16T20:04:37Z'); // a request at any minute
+    for (const tf of ['5m', '15m', '30m'] as const) await massiveProvider(KEY, f as any, undefined, () => odd).fetch(OPT, tf);
+    for (const [url] of f.mock.calls) {
+      const from = Number(/\/minute\/(\d+)\//.exec(url)![1]);
+      expect(from % 86_400_000).toBe(0);
+    }
+  });
+
   it('follows pagination on Massive only, never to another host', async () => {
     const pages = [
       { status: 'OK', results: [{ t: 1_000_000, o: 1, h: 1, l: 1, c: 1, v: 1 }], next_url: 'https://api.massive.com/v2/aggs/ticker/X/range/1/minute/1/2?cursor=abc' },
