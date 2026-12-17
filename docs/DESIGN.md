@@ -73,7 +73,7 @@ Market type/R-vals/structure, the tutorial and scenario trainer (they taught "Te
 | Heat location | Browser (`apps/web/src/lib/heat.ts`) | Level prices already reach the browser; kernel is presentation. Formulas stay server-side |
 | Heat weights | Tiered by timeframe, all families equal | One table: `TF_WEIGHT` |
 | Default visibility | Structure + bar range; terminations and profile opt-in | Options menu, persisted in the URL |
-| Public labels | Neutral placeholders (Pivot, Upper Band, T5-1 S…) | Review against Paradise naming rules in `labels.ts` |
+| Public labels | Timeframe first, then the label: Weekly Outlier Resistance, Exhaust Resistance, Resistance, Pivot, Support, Exhaust Support, Outlier Support (short: W-OR … W-OS); others keep their label (Range High, T5-1 S…) | All names in `labels.ts`; timeframe words in the contract's `TIMEFRAME_NAMES` |
 
 ## Open items carried from the audit
 

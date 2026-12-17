@@ -11,6 +11,27 @@ export type Timeframe = 'M' | 'W' | 'D' | '1H' | '30m' | '15m' | '5m' | '1m';
 /** Coarse to fine. */
 export const TIMEFRAMES: readonly Timeframe[] = ['M', 'W', 'D', '1H', '30m', '15m', '5m', '1m'];
 
+/** How a level is named on charts: timeframe first, then the label. `full` reads "Weekly …", `code` goes in "W-ER". */
+export const TIMEFRAME_NAMES: Record<Timeframe, { full: string; code: string }> = {
+  M: { full: 'Monthly', code: 'M' },
+  W: { full: 'Weekly', code: 'W' },
+  D: { full: 'Daily', code: 'D' },
+  '1H': { full: 'Hourly', code: '1H' },
+  '30m': { full: '30-Minute', code: '30m' },
+  '15m': { full: '15-Minute', code: '15m' },
+  '5m': { full: '5-Minute', code: '5m' },
+  '1m': { full: '1-Minute', code: '1m' },
+};
+
+/** Level labels on charts: full names, short codes, or none (lines only). */
+export type LevelLabelMode = 'full' | 'short' | 'off';
+
+/** "Weekly Exhaust Resistance" (full) or "W-ER" (short). */
+export function levelName(tf: Timeframe, key: { label: string; short: string }, mode: 'full' | 'short' = 'full'): string {
+  const n = TIMEFRAME_NAMES[tf];
+  return mode === 'short' ? `${n.code}-${key.short}` : `${n.full} ${key.label}`;
+}
+
 /** Bars between the source bar used for arithmetic and the bar a level is drawn on. Normal is 1. */
 export type Displacement = 0 | 1;
 
@@ -39,8 +60,10 @@ export interface Level {
   id: string;
   /** Stable public slug, e.g. `pivot`, `band.upper`, `t51.s`. */
   slug: string;
-  /** Public display label. */
+  /** Public display label, without the timeframe ("Exhaust Resistance"). */
   label: string;
+  /** Short code ("ER"), written after the timeframe code: "W-ER". */
+  short: string;
   group: LevelGroup;
   /** Family slug used for toggles/legend, e.g. `zones`, `t5-1`, `profile`. */
   family: string;
@@ -267,7 +290,10 @@ export interface ChartBar {
 /** Shared description of a level slot; segments refer to it by index. */
 export interface LevelKey {
   slug: string;
+  /** Display label without the timeframe ("Exhaust Resistance"); charts prefix TIMEFRAME_NAMES ("Weekly Exhaust Resistance"). */
   label: string;
+  /** Short code ("ER"); charts write it after the timeframe code ("W-ER"). */
+  short: string;
   group: LevelGroup;
   family: string;
   side?: 'buy' | 'sell';

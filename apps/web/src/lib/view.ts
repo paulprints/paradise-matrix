@@ -2,7 +2,7 @@
  * View state lives in the URL, so a view can be bookmarked or shared with
  * another member and reopens exactly (symbol, frames, as-of, options).
  */
-import { SYMBOL_MAX, TIMEFRAMES, type LevelGroup, type Timeframe } from '@paradise/contract';
+import { SYMBOL_MAX, TIMEFRAMES, type LevelGroup, type LevelLabelMode, type Timeframe } from '@paradise/contract';
 import type { HeatStyle } from './heat.ts';
 
 export interface ViewState {
@@ -27,6 +27,8 @@ export interface ViewState {
   sigExpiry: string | null;
   /** 'latest': signals on the latest session only. 'days': earlier sessions too, each from its own day's contracts. */
   sigLookback: 'latest' | 'days';
+  /** Level labels: "Weekly Exhaust Resistance" (full), "W-ER" (short), or none (lines only). */
+  levelLabels: LevelLabelMode;
 }
 
 export const DEFAULT_VIEW: ViewState = {
@@ -46,6 +48,7 @@ export const DEFAULT_VIEW: ViewState = {
   sigPuts: true,
   sigExpiry: null,
   sigLookback: 'latest',
+  levelLabels: 'full',
 };
 
 const GROUPS: LevelGroup[] = ['structure', 'range', 'termination', 'profile'];
@@ -78,6 +81,8 @@ export function parseView(search: string): ViewState {
   const sx = q.get('sx');
   if (sx && /^\d{4}-\d{2}-\d{2}$/.test(sx)) v.sigExpiry = sx;
   if (q.get('sl') === 'days') v.sigLookback = 'days';
+  const ll = q.get('ll');
+  if (ll === 'short' || ll === 'off') v.levelLabels = ll;
   return v;
 }
 
@@ -99,5 +104,6 @@ export function serializeView(v: ViewState): string {
   if (!v.sigPuts) q.set('bp', '0');
   if (v.sigExpiry) q.set('sx', v.sigExpiry);
   if (v.sigLookback === 'days') q.set('sl', 'days');
+  if (v.levelLabels !== 'full') q.set('ll', v.levelLabels);
   return `?${q.toString()}`;
 }

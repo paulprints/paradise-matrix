@@ -44,7 +44,7 @@ describe('time ↔ logical', () => {
   });
 });
 
-const keys: LevelKey[] = [{ slug: 'pivot', label: 'Pivot', group: 'structure', family: 'pivot' }, { slug: 'band.upper', label: 'Upper Band', group: 'structure', family: 'bands' }];
+const keys: LevelKey[] = [{ slug: 'pivot', label: 'Pivot', short: 'P', group: 'structure', family: 'pivot' }, { slug: 'band.upper', label: 'Resistance', short: 'R', group: 'structure', family: 'bands' }];
 const resp = (segments: LevelSegment[], bars: number[], since: number | null): ChartResponse => ({
   instrument: { symbol: 'QQQ', root: 'QQQ', kind: 'equity', tick: 0.01, calendar: 'XNYS', calendarFidelity: 'exact', timezone: 'America/New_York', session: '', adjustment: 'split' },
   generatedAt: '', dataSource: 't', engineVersion: 'e', chartTf: '5m',

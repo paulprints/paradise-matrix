@@ -3,7 +3,7 @@ import type { Level } from '@paradise/contract';
 import { bandwidthFor, computeHeat, referenceScore, zoneOf } from '../src/lib/heat.ts';
 
 const lvl = (id: string, price: number | null, tf: Level['tf'] = 'D', extra: Partial<Level> = {}): Level => ({
-  id, slug: id, label: id, group: 'structure', family: 'x', tf, state: price === null ? 'inactive' : 'active', price, basis: 'confirmed',
+  id, slug: id, label: id, short: id, group: 'structure', family: 'x', tf, state: price === null ? 'inactive' : 'active', price, basis: 'confirmed',
   source: { time: '', label: '', complete: true }, display: { time: null, label: null }, displacement: 1, provenance: 't', ...extra,
 });
 

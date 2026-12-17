@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
-import type { Level, LevelsResponse } from '@paradise/contract';
+import { levelName, type LevelLabelMode, type Level, type LevelsResponse } from '@paradise/contract';
 import { bandwidthFor, computeHeat, viridisCss, ZONES, type HeatRow, type HeatStyle, type Zone } from '../lib/heat.ts';
 import { formatPrice } from '../lib/format.ts';
 import { placeLabels } from '../lib/layout.ts';
@@ -13,6 +13,8 @@ interface Props {
   zoom: number;
   onZoom: (z: number) => void;
   onInspect: (row: HeatRow | null) => void;
+  /** Level labels: "Weekly Exhaust Resistance", "W-ER", or none (price only). */
+  labels?: LevelLabelMode;
 }
 
 const AXIS_W = 62;
@@ -107,7 +109,7 @@ const Halftone = memo(function Halftone({ rows, x0, x1, top, bottom, min, max }:
   return <g aria-hidden="true">{dots}</g>;
 });
 
-export function Ladder({ data, levels, heat, heatStyle = 'matrix', zoom, onZoom, onInspect }: Props) {
+export function Ladder({ data, levels, heat, heatStyle = 'matrix', zoom, onZoom, onInspect, labels = 'full' }: Props) {
   const [ref, { w, h }] = useSize<HTMLDivElement>();
   const [cursor, setCursor] = useState<number | null>(null);
   const tick = data.instrument.tick;
@@ -202,7 +204,7 @@ export function Ladder({ data, levels, heat, heatStyle = 'matrix', zoom, onZoom,
                 <line className={`rule ${cls}`} x1={stripX0} x2={labelX - 18} y1={ly} y2={ly} />
                 <path className="leader" d={`M${labelX - 18} ${ly} L${labelX - 6} ${labelY}`} fill="none" />
                 <text className={`lab ${cls}`} x={labelX} y={labelY + 4}>
-                  <tspan className="tf">{l.tf}</tspan> {l.label} <tspan dx="4">{formatPrice(l.price!, tick)}</tspan>
+                  {labels !== 'off' && <>{levelName(l.tf, l, labels)} </>}<tspan dx={labels === 'off' ? 0 : 4}>{formatPrice(l.price!, tick)}</tspan>
                 </text>
               </g>
             );

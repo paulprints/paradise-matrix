@@ -7,6 +7,7 @@
 import type { IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive, SeriesAttachedParameter, Time } from 'lightweight-charts';
 
 type CanvasRenderingTarget2D = Parameters<IPrimitivePaneRenderer['draw']>[0];
+import { levelName } from '@paradise/contract';
 import { formatPrice } from '../lib/format.ts';
 import { placeLabels } from '../lib/layout.ts';
 import type { RenderModel } from './model.ts';
@@ -115,7 +116,9 @@ export class LevelsLayer implements ISeriesPrimitive<Time> {
 
   private drawLabels(target: CanvasRenderingTarget2D) {
     const m = this.model;
-    if (!this.p || !m.times.length) return;
+    // Labels off: the lines alone.
+    if (!this.p || !m.times.length || m.levelLabels === 'off') return;
+    const mode = m.levelLabels;
     const { series } = this.p;
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
       const cur = this.currentSegments()
@@ -129,7 +132,7 @@ export class LevelsLayer implements ISeriesPrimitive<Time> {
       ctx.textBaseline = 'middle';
       const P = m.palette;
       for (const { item: s, y, labelY } of placed) {
-        const text = `${s.tf} ${s.key.label}  ${formatPrice(s.price, m.tick)}`;
+        const text = `${levelName(s.tf, s.key, mode)}  ${formatPrice(s.price, m.tick)}`;
         const w = ctx.measureText(text).width;
         const x = mediaSize.width - w - 10;
         ctx.strokeStyle = withAlpha(P.paperDim, 0.35);

@@ -20,6 +20,7 @@ import { useShare } from './share/useShare.ts';
 import { useChart } from './useChart.ts';
 import { useSignalVolume } from './useSignalVolume.ts';
 import { latestSessions } from './lib/optionSignals.ts';
+import { levelName } from '@paradise/contract';
 
 /** Sessions the "each day" lookback works out (the server's limit). */
 const SIGNAL_SESSIONS = 10;
@@ -121,13 +122,13 @@ export function App() {
 
   const resolveLadder = useCallback((id: string): ResolvedLevel | undefined => {
     const l = ladderLevels.find((x) => x.id === id);
-    return l ? { tf: l.tf, label: l.label, price: l.price!, developing: l.basis === 'developing', sourceLabel: l.source.label } : undefined;
+    return l ? { tf: l.tf, label: levelName(l.tf, l), price: l.price!, developing: l.basis === 'developing', sourceLabel: l.source.label } : undefined;
   }, [ladderLevels]);
   const segById = useMemo(() => new Map((chart.state?.segments ?? []).map((s) => [s.id, s])), [chart.state]);
   const resolveChart = useCallback((id: string): ResolvedLevel | undefined => {
     const s = segById.get(id);
     const tz = chart.state?.instrument.timezone ?? 'America/New_York';
-    return s ? { tf: s.tf, label: s.key.label, price: s.price, developing: s.developing, sourceLabel: formatBarTime(s.source, s.tf, tz) } : undefined;
+    return s ? { tf: s.tf, label: levelName(s.tf, s.key), price: s.price, developing: s.developing, sourceLabel: formatBarTime(s.source, s.tf, tz) } : undefined;
   }, [segById, chart.state]);
 
   const more = useRef(0);
@@ -206,7 +207,7 @@ export function App() {
               scope={route ? 'on this shared chart, for everyone' : `on ${view.symbol}`}
             />}
             <div className="chart-wrap">
-              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} signals={stockChart && signalTf ? { calls: view.sigCalls, puts: view.sigPuts, volume: sigVol.data } : null} />
+              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} levelLabels={view.levelLabels} signals={stockChart && signalTf ? { calls: view.sigCalls, puts: view.sigPuts, volume: sigVol.data } : null} />
               {draw.textPrompt && (
                 <input
                   className="text-prompt" style={{ left: draw.textPrompt.x, top: draw.textPrompt.y - 14 }} autoFocus maxLength={200}
@@ -221,7 +222,7 @@ export function App() {
         ) : <div className="signin"><p className="dim">{error ? 'Nothing to show yet.' : `Loading ${view.symbol}…`}</p></div>
       ) : ladder.data ? (
         <div className={`main ${details ? '' : 'no-side'}`}>
-          <Ladder data={ladder.data} levels={ladderLevels} heat={view.heat} heatStyle={view.heatStyle} zoom={view.zoom} onZoom={(zoom) => setView({ zoom })} onInspect={setRow} />
+          <Ladder data={ladder.data} levels={ladderLevels} heat={view.heat} heatStyle={view.heatStyle} zoom={view.zoom} onZoom={(zoom) => setView({ zoom })} onInspect={setRow} labels={view.levelLabels} />
           {details ? <Inspector data={ladder.data} resolve={resolveLadder} heatStyle={view.heatStyle} row={row} onClose={() => setDetails(false)} /> : <button className="side-tab" onClick={() => setDetails(true)} aria-controls="details-panel" aria-expanded={false} title="Show details (I)"><span>Details</span></button>}
         </div>
       ) : (

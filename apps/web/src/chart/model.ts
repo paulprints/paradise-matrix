@@ -2,7 +2,7 @@
  * Shared, mutable render model read by the canvas layers at draw time. React
  * owns the data; the chart reads this object on every frame without re-render.
  */
-import type { Timeframe } from '@paradise/contract';
+import type { LevelLabelMode, Timeframe } from '@paradise/contract';
 import { bandwidthFor, referenceScore, type HeatStyle } from '../lib/heat.ts';
 import type { Interval, Segment } from './state.ts';
 import { buildTimeline, justConfirmed } from './state.ts';
@@ -17,6 +17,8 @@ export class RenderModel {
   reference = 3;
   heat = true;
   heatStyle: HeatStyle = 'matrix';
+  /** Current-level labels: "Weekly Exhaust Resistance", "W-ER", or none. */
+  levelLabels: LevelLabelMode = 'full';
   tick = 0.01;
   tz = 'America/New_York';
   palette!: Palette;

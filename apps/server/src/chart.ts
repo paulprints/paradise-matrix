@@ -24,7 +24,7 @@ const KEY_PLOTS = [...PLOT_KEYS, 'VAH', 'POC', 'VAL'];
 export const LEVEL_KEYS: LevelKey[] = KEY_PLOTS.map((plot) => {
   const n = PUBLIC_NAMES[plot]!;
   const side = plot.endsWith(' Sell') ? 'sell' : plot.endsWith(' Buy') ? 'buy' : undefined;
-  return { slug: n.slug, label: n.label, group: n.group, family: n.family, ...(side ? { side } : {}) };
+  return { slug: n.slug, label: n.label, short: n.short, group: n.group, family: n.family, ...(side ? { side } : {}) };
 });
 const KEY_INDEX = new Map(KEY_PLOTS.map((p, i) => [p, i]));
 
