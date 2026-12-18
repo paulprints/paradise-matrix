@@ -125,7 +125,7 @@ function toPublic(l: EngineLevel, tf: Timeframe, bars: Bar[], inst: ResolvedInst
   const d = displayRef(bars, l.displayIndex, tf, inst.cal);
   return {
     id: `${tf}:${l.basis}:${n.slug}`,
-    slug: n.slug, label: n.label, group: n.group, family: n.family,
+    slug: n.slug, label: n.label, short: n.short, group: n.group, family: n.family,
     ...(l.side ? { side: l.side } : {}),
     tf, state: l.state, price: l.price, basis: l.basis,
     source: { time: iso(src.t), label: src.label, complete: l.basis === 'confirmed' },
@@ -203,7 +203,7 @@ export function profileLevels(
   const levels: Level[] = periods.flatMap((pp) => pp.values.map(([plot, value]) => {
     const n = publicName(plot);
     return {
-      id: `${tf}:${pp.basis}:${n.slug}`, slug: n.slug, label: n.label, group: n.group, family: n.family,
+      id: `${tf}:${pp.basis}:${n.slug}`, slug: n.slug, label: n.label, short: n.short, group: n.group, family: n.family,
       tf, state: 'active' as const, price: value, basis: pp.basis,
       source: { time: iso(pp.source.start), label: pp.source.label, complete: pp.basis === 'confirmed' },
       display: { time: pp.display ? iso(pp.display.start) : null, label: pp.display?.label ?? null },

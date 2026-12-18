@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, type IChartApi, type ISeriesMarkersPluginApi, type SeriesMarker, type ISeriesApi, type MouseEventParams, type Time, type UTCTimestamp } from 'lightweight-charts';
-import type { LevelGroup, SignalVolumeResponse, TpoResponse } from '@paradise/contract';
+import type { LevelGroup, LevelLabelMode, SignalVolumeResponse, TpoResponse } from '@paradise/contract';
 import { contribution, zoneOf, type HeatRow, type HeatStyle } from '../lib/heat.ts';
 import { decimalsForTick, formatBarTime, formatPrice, formatTick } from '../lib/format.ts';
 import { reducedMotion } from '../lib/motion.ts';
@@ -37,6 +37,8 @@ interface Props {
   candles?: CandleColors;
   /** Buy Calls / Buy Puts signals on a stock chart, with the at-the-money option volume they read (null until it arrives). */
   signals?: { calls: boolean; puts: boolean; volume: SignalVolumeResponse | null } | null;
+  /** Current-level labels: full names, short codes, or off (lines only). */
+  levelLabels?: LevelLabelMode;
 }
 
 /** thinkorswim's dark_green and dark_red, lifted a little so they read on both themes. */
@@ -72,7 +74,7 @@ export function resetView(chart: IChartApi, series: ISeriesApi<'Candlestick'>) {
   chart.timeScale().scrollToRealTime();
 }
 
-export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, onNeedMore, onReady, tpo, candles, signals }: Props) {
+export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, onNeedMore, onReady, tpo, candles, signals, levelLabels = 'full' }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const h = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; model: RenderModel; heat: HeatLayer; levels: LevelsLayer; tpo: TpoLayer; markers: ISeriesMarkersPluginApi<Time> } | null>(null);
   const shown = useRef<{ symbol: string; tf: string; first: number; times: number[] } | null>(null);
@@ -149,6 +151,9 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     c.heat.invalidate();
     c.tpo.invalidate();
   }, [theme]);
+
+  // Level label style.
+  useEffect(() => { const c = h.current; if (!c) return; c.model.levelLabels = levelLabels; c.levels.invalidate(); }, [levelLabels]);
 
   // TPO profiles; candles in the member's colors, or hidden (transparent) so the TPO letters read cleanly.
   useEffect(() => { h.current?.tpo.set(tpo?.data ?? null, tpo?.settings ?? DEFAULT_TPO); }, [tpo?.data, tpo?.settings]);

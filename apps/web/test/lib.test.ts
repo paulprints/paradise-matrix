@@ -57,3 +57,12 @@ describe('boundary: proprietary engine never ships to the browser', () => {
     expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })).not.toContain('@paradise/engine');
   });
 });
+
+describe('level label setting', () => {
+  it('defaults to full names and round-trips short and off through the URL', () => {
+    expect(parseView('?s=QQQ').levelLabels).toBe('full');
+    expect(serializeView(DEFAULT_VIEW)).not.toContain('ll=');
+    for (const mode of ['short', 'off'] as const) expect(parseView(serializeView({ ...DEFAULT_VIEW, levelLabels: mode })).levelLabels).toBe(mode);
+    expect(parseView('?ll=bogus').levelLabels).toBe('full');
+  });
+});

@@ -33,7 +33,7 @@ interface Props {
 }
 
 const GROUP_LABELS: Record<LevelGroup, string> = {
-  structure: 'Structure (pivot, bands, zones, channel)',
+  structure: 'Structure (pivot, support, resistance, exhaust, outlier, channel)',
   range: 'Bar range (high, mid, low)',
   termination: 'Termination lines',
   profile: 'Market Profile',
@@ -132,6 +132,12 @@ export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, 
         ))}
         <label className="toggle"><input type="checkbox" checked={view.developing} onChange={(e) => setView({ developing: e.target.checked })} disabled={!!view.asOf} />Developing levels (live only)</label>
         {signalInfo && view.view === 'chart' && <SignalSettings view={view} setView={setView} info={signalInfo} />}
+        <h4>Level labels</h4>
+        <div className="seg" role="group" aria-label="Level labels">
+          <button aria-pressed={view.levelLabels === 'full'} onClick={() => setView({ levelLabels: 'full' })} title="Weekly Exhaust Resistance">Full</button>
+          <button aria-pressed={view.levelLabels === 'short'} onClick={() => setView({ levelLabels: 'short' })} title="W-ER">Short</button>
+          <button aria-pressed={view.levelLabels === 'off'} onClick={() => setView({ levelLabels: 'off' })} title="Lines only">Off</button>
+        </div>
         <h4>Heat</h4>
         <div className="seg" role="group" aria-label="Heat">
           <button aria-pressed={!view.heat} onClick={() => setView({ heat: false })}>Off</button>
