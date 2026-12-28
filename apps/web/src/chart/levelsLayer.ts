@@ -1,8 +1,8 @@
 /**
  * Level segments: each level drawn across exactly the bars it was valid for.
  * Width encodes timeframe (M thickest), color encodes group, dashes mark
- * developing levels, dots mark Market Profile. Current levels get labels at
- * the right edge (collision-resolved, priority-thinned like the ladder).
+ * developing levels, dots mark Market Profile. Current levels (the next
+ * session's once this one has closed) get labels at the right edge (collision-resolved, priority-thinned like the ladder).
  */
 import type { IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive, SeriesAttachedParameter, Time } from 'lightweight-charts';
 
@@ -11,7 +11,7 @@ import { levelName } from '@paradise/contract';
 import { formatPrice } from '../lib/format.ts';
 import { placeLabels } from '../lib/layout.ts';
 import type { RenderModel } from './model.ts';
-import type { Segment } from './state.ts';
+import { currentSegments, type Segment } from './state.ts';
 import { timeToLogical } from './time.ts';
 import { logicalToX, type LogicalScale } from './coords.ts';
 import { withAlpha } from './theme.ts';
@@ -106,14 +106,6 @@ export class LevelsLayer implements ISeriesPrimitive<Time> {
     });
   }
 
-  /** Segments current at the latest bar, plus developing ones. */
-  currentSegments(): Segment[] {
-    const m = this.model;
-    const tNow = m.times[m.times.length - 1];
-    if (tNow === undefined) return [];
-    return m.segments.filter((s) => s.developing || (s.from <= tNow && tNow < s.to));
-  }
-
   private drawLabels(target: CanvasRenderingTarget2D) {
     const m = this.model;
     // Labels off: the lines alone.
@@ -121,7 +113,7 @@ export class LevelsLayer implements ISeriesPrimitive<Time> {
     const mode = m.levelLabels;
     const { series } = this.p;
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
-      const cur = this.currentSegments()
+      const cur = currentSegments(m.segments, m.labelAt)
         .map((s) => ({ s, y: series.priceToCoordinate(s.price) as number | null }))
         .filter((o): o is { s: Segment; y: number } => o.y !== null && o.y >= 0 && o.y <= mediaSize.height);
       const capacity = Math.max(1, Math.floor(mediaSize.height / LABEL_GAP) - 1);

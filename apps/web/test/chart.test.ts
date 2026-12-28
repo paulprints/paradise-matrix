@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartResponse, LevelKey, LevelSegment } from '@paradise/contract';
 import { barIndexAt, barSpan, logicalToTime, timeToLogical } from '../src/chart/time.ts';
-import { applyChart, applyTick, buildTimeline, intervalAt } from '../src/chart/state.ts';
+import { applyChart, applyTick, buildTimeline, currentSegments, intervalAt, labelTime } from '../src/chart/state.ts';
 
 describe('time ↔ logical', () => {
   // three 5m bars, a gap (overnight), two more
@@ -77,6 +77,43 @@ describe('timeline', () => {
     expect(intervalAt(tl, 950)!.from).toBe(900);
     expect(intervalAt(tl, 3000)).toBeNull();
     expect(intervalAt([], 1)).toBeNull();
+  });
+});
+
+describe('which levels get labels', () => {
+  // Daily levels: Thursday's window closes at 1000 (early), Monday's opens at 90_000. Weekly: this week ends with Thursday.
+  const segs = applyChart(null, resp([
+    [0, 'D', 7334.55, 0, 1000, 0, -1], [1, 'D', 7370.51, 0, 1000, 0, -1],
+    [0, 'D', 7359.99, 90_000, 92_000, 0, 0], [1, 'D', 7395.63, 90_000, 92_000, 0, 0],
+    [0, 'M', 7000, 0, 200_000, 0, -1],
+  ], [], null)).segments;
+  const prices = (at: number | null) => currentSegments(segs, at).map((s) => s.price).sort((a, b) => a - b);
+  const bar = (t: number, complete: boolean) => [{ t, complete }];
+
+  it('while the last bar is forming: the session it belongs to', () => {
+    expect(prices(labelTime(bar(700, false), 300, 900))).toEqual([7000, 7334.55, 7370.51]);
+  });
+  it('a complete bar mid-session stays on that session', () => {
+    expect(prices(labelTime(bar(400, true), 300, 800))).toEqual([7000, 7334.55, 7370.51]);
+  });
+  it("after the close: the next session's levels only; a longer timeframe still running keeps its own", () => {
+    expect(prices(labelTime(bar(700, true), 300, 50_000))).toEqual([7000, 7359.99, 7395.63]);
+  });
+  it('a daily bar cut short by an early close hands over too', () => {
+    expect(prices(labelTime(bar(0, true), 86_400, 2_000))).toEqual([7000, 7359.99, 7395.63]);
+  });
+  it('a bar shorter than its span never skips a window', () => {
+    // Monthly chart, 30-day span, short month: the clock is before Monday's window ends, the span is past it.
+    expect(labelTime(bar(0, true), 100_000, 80_000)).toBe(80_000);
+    expect(prices(80_000)).toEqual([7000, 7359.99, 7395.63]);
+  });
+  it('only the nearest coming window is labelled; developing levels always are', () => {
+    const more = applyChart(null, resp([[0, 'D', 1, 0, 10, 0, -1], [0, 'D', 2, 20, 30, 0, 0], [0, 'D', 3, 40, 50, 0, 1], [0, 'D', 4, 40, 50, 1, 2]], [], null)).segments;
+    expect(currentSegments(more, 12).map((s) => s.price)).toEqual([2, 4]);
+  });
+  it('no bars or an unknown clock', () => {
+    expect(prices(labelTime([], 300, 0))).toEqual([]);
+    expect(labelTime(bar(700, true), 300, NaN)).toBe(1000);
   });
 });
 
