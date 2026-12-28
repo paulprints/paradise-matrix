@@ -17,6 +17,45 @@ describe('yahooProvider', () => {
   });
 });
 
+describe('yahooProvider — monthly bars (observed 2026-12-28)', () => {
+  const ny = (ymd: string) => Date.parse(`${ymd}T05:00:00Z`) / 1000; // midnight or 1 AM in New York
+  type Row = [string, number, number, number, number];
+  const reply = (granularity: string, rows: Row[]) => json({ chart: { result: [{
+    meta: { dataGranularity: granularity, exchangeTimezoneName: 'America/New_York' }, timestamp: rows.map((r) => ny(r[0])),
+    indicators: { quote: [{ open: rows.map((r) => r[1]), high: rows.map((r) => r[2]), low: rows.map((r) => r[3]), close: rows.map((r) => r[4]), volume: rows.map(() => 1) }] },
+  }] } });
+  const daily: Row[] = [['2026-10-01', 10, 12, 9, 11], ['2026-10-30', 11, 13, 10, 12], ['2026-11-02', 12, 15, 11, 14], ['2026-11-30', 14, 14.5, 8, 9], ['2026-12-01', 9, 10, 8.5, 9.5]];
+  const serve = (monthly: () => Promise<Response>, day: () => Promise<Response> = () => reply('1d', daily)) =>
+    vi.fn((url: string) => (url.includes('interval=1mo') ? monthly() : day()));
+  const get = (f: unknown, tf: 'M' | 'W' = 'M') => yahooProvider(f as any, undefined, () => ny('2026-12-28')).fetch('ES=F', tf);
+
+  it('asks for all history by dates, never range=max (which comes back quarterly)', async () => {
+    const f = serve(() => reply('1mo', [['2026-10-01', 10, 13, 9, 12], ['2026-11-01', 12, 15, 8, 9]]));
+    expect(await get(f)).toHaveLength(2);
+    expect(f).toHaveBeenCalledTimes(1); // nothing missing: no daily request
+    expect(f.mock.calls[0]![0]).toContain(`period1=0&period2=${ny('2026-12-28')}`);
+    expect(f.mock.calls[0]![0]).not.toContain('range=');
+  });
+  it("builds a month Yahoo left out from daily bars and keeps Yahoo's own for the rest", async () => {
+    const rows = await get(serve(() => reply('1mo', [['2026-10-01', 10, 13, 9, 12.25], ['2026-12-01', 9, 10, 8.5, 9.5]])));
+    expect(rows.map((r) => [r.o, r.h, r.l, r.c])).toEqual([[10, 13, 9, 12.25], [12, 15, 8, 9], [9, 10, 8.5, 9.5]]);
+  });
+  it('a month with only a mid-month live row is rebuilt whole', async () => {
+    const rows = await get(serve(() => reply('1mo', [['2026-10-01', 10, 13, 9, 12], ['2026-11-30', 14, 14.5, 8, 9]])));
+    expect(rows.slice(0, 2).map((r) => [r.o, r.h, r.l, r.c])).toEqual([[10, 13, 9, 12], [12, 15, 8, 9]]);
+  });
+  it('quarterly bars are never passed off as monthly: months come from daily bars', async () => {
+    const rows = await get(serve(() => reply('3mo', [['2026-09-01', 1, 99, 1, 50], ['2026-12-01', 9, 10, 8.5, 9.5]])));
+    expect(rows.map((r) => r.h)).toEqual([13, 15, 10]);
+  });
+  it('without daily bars: gaps stay (and are warned about), quarterly bars are refused', async () => {
+    const down = () => json({}, 500);
+    expect(await get(serve(() => reply('1mo', [['2026-10-01', 10, 13, 9, 12], ['2026-12-01', 9, 10, 8.5, 9.5]]), down))).toHaveLength(2);
+    await expect(get(serve(() => reply('3mo', [['2026-09-01', 1, 99, 1, 50]]), down))).rejects.toThrow(/3mo bars instead of 1mo/);
+    await expect(get(vi.fn(() => reply('1mo', [['2026-09-01', 1, 99, 1, 50]])), 'W')).rejects.toThrow(/1mo bars instead of 1wk/);
+  });
+});
+
 describe('externalProvider', () => {
   it('accepts ms or s or ISO timestamps', async () => {
     const f = vi.fn(() => json([{ time: 1758000000000, open: 1, high: 2, low: 1, close: 2 }, { time: '2026-09-10T13:30:00Z', open: 1, high: 2, low: 1, close: 2, volume: 5 }]));

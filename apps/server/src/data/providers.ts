@@ -33,7 +33,8 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 /** Longest span one bar of each timeframe can cover — bounds the session-summary match. */
 const BAR_SPAN_S: Record<Timeframe, number> = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1H': 3600, D: 86_400, W: 7 * 86_400, M: 32 * 86_400 };
 
-const YAHOO_PARAMS: Record<Timeframe, { interval: string; range: string }> = {
+/** No range = all history by explicit dates: with `range=max` Yahoo silently sends 3-MONTH bars for long-lived symbols (AAPL, MSFT, ^GSPC). */
+const YAHOO_PARAMS: Record<Timeframe, { interval: string; range?: string }> = {
   '1m': { interval: '1m', range: '7d' },
   '5m': { interval: '5m', range: '60d' },
   '15m': { interval: '15m', range: '60d' },
@@ -41,49 +42,95 @@ const YAHOO_PARAMS: Record<Timeframe, { interval: string; range: string }> = {
   '1H': { interval: '60m', range: '730d' },
   D: { interval: '1d', range: '5y' },
   W: { interval: '1wk', range: '10y' },
-  M: { interval: '1mo', range: 'max' },
+  M: { interval: '1mo' },
 };
 
-export function yahooProvider(fetchImpl: FetchLike = fetch, base = 'https://query1.finance.yahoo.com'): Provider {
+export function yahooProvider(fetchImpl: FetchLike = fetch, base = 'https://query1.finance.yahoo.com', clock: () => number = () => Date.now() / 1000): Provider {
+  async function load(symbol: string, tf: Timeframe, p: { interval: string; range?: string }, signal?: AbortSignal): Promise<{ rows: RawBar[]; tz: string; granularity?: string }> {
+    const span = p.range ? `range=${p.range}` : `period1=0&period2=${Math.floor(clock())}`;
+    const url = `${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${p.interval}&${span}&includePrePost=false&events=div%2Csplit`;
+    const res = await fetchImpl(url, { headers: { 'User-Agent': 'Mozilla/5.0 (paradise-matrix)' }, signal: signal ?? AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new ProviderError('yahoo', `HTTP ${res.status} for ${symbol} ${tf}`);
+    const json: any = await res.json();
+    const r = json?.chart?.result?.[0];
+    if (!r) throw new ProviderError('yahoo', json?.chart?.error?.description ?? `no data for ${symbol}`);
+    const ts: number[] = r.timestamp ?? [];
+    const q = r.indicators?.quote?.[0] ?? {};
+    const meta = r.meta ?? {};
+    const out: RawBar[] = [];
+    for (let i = 0; i < ts.length; i++) {
+      let o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i];
+      let note: string | undefined;
+      // Yahoo sometimes publishes the latest bar with open/high/low but a blank close
+      // for a while after the session ends. Its session summary (meta) carries the
+      // real last price for that same session — use it only when the summary's
+      // timestamp falls inside this exact bar.
+      const last = i === ts.length - 1;
+      const price = meta.regularMarketPrice, at = meta.regularMarketTime;
+      if (last && c == null && o != null && h != null && l != null && Number.isFinite(price)
+          && Number.isFinite(at) && at >= ts[i]! && at < ts[i]! + BAR_SPAN_S[tf]) {
+        c = price;
+        h = Math.max(h, price);
+        l = Math.min(l, price);
+        note = `close ${price} taken from Yahoo's session price (bar row had a blank close)`;
+      }
+      // Incomplete rows are passed on as NaN so normalisation drops them WITH a warning.
+      if (o == null || h == null || l == null || c == null) { o = h = l = c = NaN; }
+      out.push({ t: ts[i]!, o, h, l, c, v: q.volume?.[i] ?? 0, ...(note ? { note } : {}) });
+    }
+    if (!out.some((b) => Number.isFinite(b.c))) throw new ProviderError('yahoo', `empty series for ${symbol} ${tf}`);
+    return { rows: out, tz: meta.exchangeTimezoneName ?? 'America/New_York', granularity: meta.dataGranularity };
+  }
+
   return {
     id: 'yahoo',
     accepts: notOption,
     async fetch(symbol, tf, signal) {
       const p = YAHOO_PARAMS[tf];
-      const url = `${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${p.interval}&range=${p.range}&includePrePost=false&events=div%2Csplit`;
-      const res = await fetchImpl(url, { headers: { 'User-Agent': 'Mozilla/5.0 (paradise-matrix)' }, signal: signal ?? AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new ProviderError('yahoo', `HTTP ${res.status} for ${symbol} ${tf}`);
-      const json: any = await res.json();
-      const r = json?.chart?.result?.[0];
-      if (!r) throw new ProviderError('yahoo', json?.chart?.error?.description ?? `no data for ${symbol}`);
-      const ts: number[] = r.timestamp ?? [];
-      const q = r.indicators?.quote?.[0] ?? {};
-      const meta = r.meta ?? {};
-      const out: RawBar[] = [];
-      for (let i = 0; i < ts.length; i++) {
-        let o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i];
-        let note: string | undefined;
-        // Yahoo sometimes publishes the latest bar with open/high/low but a blank close
-        // for a while after the session ends. Its session summary (meta) carries the
-        // real last price for that same session — use it only when the summary's
-        // timestamp falls inside this exact bar.
-        const last = i === ts.length - 1;
-        const price = meta.regularMarketPrice, at = meta.regularMarketTime;
-        if (last && c == null && o != null && h != null && l != null && Number.isFinite(price)
-            && Number.isFinite(at) && at >= ts[i]! && at < ts[i]! + BAR_SPAN_S[tf]) {
-          c = price;
-          h = Math.max(h, price);
-          l = Math.min(l, price);
-          note = `close ${price} taken from Yahoo's session price (bar row had a blank close)`;
-        }
-        // Incomplete rows are passed on as NaN so normalisation drops them WITH a warning.
-        if (o == null || h == null || l == null || c == null) { o = h = l = c = NaN; }
-        out.push({ t: ts[i]!, o, h, l, c, v: q.volume?.[i] ?? 0, ...(note ? { note } : {}) });
+      const got = await load(symbol, tf, p, signal);
+      // Yahoo can answer with coarser bars than asked for, and only says so in the metadata.
+      const coarser = (tf === 'D' || tf === 'W' || tf === 'M') && got.granularity !== undefined && got.granularity !== p.interval;
+      if (tf !== 'M') {
+        if (coarser) throw new ProviderError('yahoo', `sent ${got.granularity} bars instead of ${p.interval} for ${symbol}`);
+        return got.rows;
       }
-      if (!out.some((b) => Number.isFinite(b.c))) throw new ProviderError('yahoo', `empty series for ${symbol} ${tf}`);
-      return out;
+      const monthly = coarser ? [] : got.rows;
+      if (!coarser && !missingMonths(monthly, got.tz)) return monthly;
+      const daily = await load(symbol, 'D', { interval: '1d' }, signal).catch(() => null);
+      if (!daily || (daily.granularity !== undefined && daily.granularity !== '1d')) {
+        if (coarser) throw new ProviderError('yahoo', `sent ${got.granularity} bars instead of 1mo for ${symbol}`);
+        return monthly; // the gaps stay, and normalisation warns about them
+      }
+      return fillMonths(monthly, daily.rows, got.tz);
     },
   };
+}
+
+const opensMonth = (r: RawBar, tz: string) => Number.isFinite(r.c) && localYmd(r.t, tz).endsWith('-01');
+
+/**
+ * Yahoo stamps monthly bars on the 1st, and for futures leaves out every month whose 1st is a Sunday
+ * (2026-02, 2026-03, 2026-11 ...). True when a month between the first and last row has no such bar.
+ */
+function missingMonths(rows: readonly RawBar[], tz: string): boolean {
+  const has = new Set(rows.filter((r) => opensMonth(r, tz)).map((r) => monthKey(localYmd(r.t, tz))));
+  const keys = rows.map((r) => monthKey(localYmd(r.t, tz))).sort();
+  const last = keys[keys.length - 1];
+  for (let k = keys[0]; k && last && k <= last; ) {
+    if (!has.has(k)) return true;
+    const [y, m] = k.split('-').map(Number) as [number, number];
+    k = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  }
+  return false;
+}
+
+/** Yahoo's own monthly bars, with the months it left out built from its daily bars (the two agree wherever both exist). */
+function fillMonths(monthly: readonly RawBar[], daily: readonly RawBar[], tz: string): RawBar[] {
+  const key = (r: RawBar) => monthKey(localYmd(r.t, tz));
+  const has = new Set(monthly.filter((r) => opensMonth(r, tz)).map(key));
+  const built = groupDaily(daily, 'M', tz).filter((r) => !has.has(key(r)));
+  const replaced = new Set(built.map(key));
+  return [...monthly.filter((r) => !replaced.has(key(r))), ...built].sort((a, b) => a.t - b.t);
 }
 
 /** The bundled data-server (data-server/server.py) or any service returning [{time,open,high,low,close,volume}]. */
@@ -168,12 +215,12 @@ export function massiveProvider(apiKey: string, fetchImpl: FetchLike = fetch, ba
   };
 }
 
-/** Daily rows → ISO weeks / calendar months by NYSE trading date (first open, high, low, last close, summed volume). */
-function groupDaily(rows: readonly RawBar[], by: 'W' | 'M'): RawBar[] {
+/** Daily rows → ISO weeks / calendar months by trading date in `tz` (first open, high, low, last close, summed volume). */
+function groupDaily(rows: readonly RawBar[], by: 'W' | 'M', tz = 'America/New_York'): RawBar[] {
   const out = new Map<string, RawBar>();
   for (const r of [...rows].sort((a, b) => a.t - b.t)) {
     if (![r.t, r.o, r.h, r.l, r.c].every(Number.isFinite)) continue;
-    const ymd = localYmd(r.t, 'America/New_York');
+    const ymd = localYmd(r.t, tz);
     const key = by === 'W' ? weekKey(ymd) : monthKey(ymd);
     const g = out.get(key);
     out.set(key, g ? { ...g, h: Math.max(g.h, r.h), l: Math.min(g.l, r.l), c: r.c, v: g.v + r.v } : { ...r });
