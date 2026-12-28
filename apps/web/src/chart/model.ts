@@ -19,6 +19,8 @@ export class RenderModel {
   heatStyle: HeatStyle = 'matrix';
   /** Current-level labels: "Weekly Exhaust Resistance", "W-ER", or none. */
   levelLabels: LevelLabelMode = 'full';
+  /** The instant those labels describe (see labelTime). */
+  labelAt: number | null = null;
   tick = 0.01;
   tz = 'America/New_York';
   palette!: Palette;

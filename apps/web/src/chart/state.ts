@@ -105,6 +105,33 @@ export interface Interval {
   active: number[];
 }
 
+/**
+ * The instant the current-level labels describe. While the last bar is forming: its start. Once it is
+ * complete: right after it, so a finished session hands over to the next one. Never past `now`, because
+ * a bar can be shorter than its span (early closes, short weeks and months).
+ */
+export function labelTime(bars: readonly Pick<ChartBar, 't' | 'complete'>[], span: number, now: number): number | null {
+  const last = bars[bars.length - 1];
+  if (!last) return null;
+  if (!last.complete) return last.t;
+  return Number.isFinite(now) ? Math.max(last.t, Math.min(last.t + span, now)) : last.t + span;
+}
+
+/**
+ * Segments to label at `at`: per timeframe, the levels valid then or, when that falls in closed hours,
+ * those of the next window (the block drawn right after the last bar). Developing ones always.
+ */
+export function currentSegments(segments: readonly Segment[], at: number | null): Segment[] {
+  if (at === null) return [];
+  const live = new Set<Timeframe>(), next = new Map<Timeframe, number>();
+  for (const s of segments) {
+    if (s.developing || s.to <= at) continue;
+    if (s.from <= at) live.add(s.tf);
+    else next.set(s.tf, Math.min(next.get(s.tf) ?? Infinity, s.from));
+  }
+  return segments.filter((s) => s.developing || (s.to > at && (live.has(s.tf) ? s.from <= at : s.from === next.get(s.tf))));
+}
+
 /** Sweep segment windows into constant intervals (the set of active levels only changes at boundaries). */
 export function buildTimeline(segments: readonly Segment[]): Interval[] {
   if (!segments.length) return [];

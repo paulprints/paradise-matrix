@@ -41,7 +41,7 @@ We build on Lightweight Charts 5.2.1 (Apache-2.0, see NOTICE) instead of re-impl
 | Layer | Depth | What it draws |
 |---|---|---|
 | `HeatLayer` | bottom | Heat in Matrix (solid viridis cells about 3×4px, 32 colour buckets; opacity rises with intensity so candles stay readable) or Halftone style. One dot column per bar, thinned so dots stay about 7px apart. Each column uses the levels valid at that bar's time (a sweep-built timeline of constant intervals). Dots are batched into 8 radius buckets, so a frame is 8 fills. |
-| `LevelsLayer` | bottom + top | Each level as a step across exactly its validity window. Width encodes timeframe (M thickest), colour encodes group, dashes mark developing levels, dots mark profile. Current levels get collision-free labels in a reserved gutter right of the newest bar. |
+| `LevelsLayer` | bottom + top | Each level as a step across exactly its validity window. Width encodes timeframe (M thickest), colour encodes group, dashes mark developing levels, dots mark profile. Current levels get collision-free labels in a reserved gutter right of the newest bar; once the last bar is complete and its window has ended, those are the next window's levels. |
 | `DrawingsLayer` | top | Member drawings with hit-testing (cursor feedback through the library's `hitTest`) and selection handles. |
 
 Two library behaviours we work around (observed on 5.2.1, and covered by tests):

@@ -10,7 +10,7 @@ import { TpoLayer, type TpoHit } from './tpoLayer.ts';
 import { DEFAULT_TPO, tpoLetter, type TpoSettings } from '../lib/tpo.ts';
 import { candleColors, type CandleColors } from '../lib/candles.ts';
 import { RenderModel } from './model.ts';
-import { intervalAt, type ChartState } from './state.ts';
+import { intervalAt, labelTime, type ChartState } from './state.ts';
 import { readPalette, withAlpha, type Palette } from './theme.ts';
 import { barSpan, logicalToTime } from './time.ts';
 import { optionSignals, sessionVolumes } from '../lib/optionSignals.ts';
@@ -205,6 +205,7 @@ export function ChartView({ state, groups, heat, heatStyle, theme, onInspect, on
     const m = c.model;
     m.times = bars.map((b) => b.t);
     m.span = barSpan(m.times);
+    m.labelAt = labelTime(bars, m.span, Date.parse(state.generatedAt) / 1000);
     m.tick = tick;
     m.tz = tz;
     m.heat = heat;
