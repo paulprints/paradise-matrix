@@ -66,7 +66,7 @@ export function Inspector({ data, resolve, row, title = 'Read the ladder', heatS
         )}
       </section>
 
-      <section>
+      {data.frames.length > 0 && <section>
         <h2>Frames</h2>
         {data.frames.map((f) => (
           <div className="frame" key={f.tf}>
@@ -85,7 +85,7 @@ export function Inspector({ data, resolve, row, title = 'Read the ladder', heatS
             {f.warnings.map((w) => <p className="warn" key={w}>{w}</p>)}
           </div>
         ))}
-      </section>
+      </section>}
 
       <section className="legend" aria-label="Legend">
         <h2>Key</h2>

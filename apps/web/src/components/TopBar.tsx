@@ -20,6 +20,8 @@ interface Props {
   loading: boolean;
   /** The newest data: its time, when the server answered (equal while the bar is still forming), and the instrument's time zone. */
   last: { time: string; generatedAt: string; tz: string } | null;
+  /** Chart look-back, one trading day per step (null on weekly and monthly charts). `label` is the day shown, null when live. */
+  dayBack?: { label: string | null; back: (() => void) | null; forward: (() => void) | null; live: () => void } | null;
   /** On a shared chart the instrument is fixed. */
   symbolLocked?: boolean;
   /** On a stock chart: the option volume the Buy Calls / Buy Puts signals read (their toggles and expiration appear in Options). */
@@ -60,7 +62,7 @@ export function Popover({ label, children, wide, onOpen, className, panelClass }
   );
 }
 
-export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, last, symbolLocked, signalInfo, share, tpo, setTpo, candles, setCandles }: Props) {
+export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, onSignOut, loading, last, dayBack, symbolLocked, signalInfo, share, tpo, setTpo, candles, setCandles }: Props) {
   const [symbol, setSymbol] = useState(view.symbol);
   useEffect(() => setSymbol(view.symbol), [view.symbol]);
 
@@ -119,7 +121,12 @@ export function TopBar({ view, setView, anchors, user, theme, onTheme, onAdmin, 
         <span className={`stamp ${stamp ? 'past' : ''}`}>{stamp ? `As of ${stamp} close` : liveText(last, loading)}</span>
         {stamp && <button className="btn quiet" onClick={() => goto(-1)}>Back to live</button>}
       </div>}
-      {view.view === 'chart' && <span className="stamp muted">{liveText(last, loading)}</span>}
+      {view.view === 'chart' && (dayBack ? <div className="asof" role="group" aria-label="Look back by day">
+        <button className="btn quiet" onClick={() => dayBack.back?.()} disabled={!dayBack.back} aria-label="One day back" title="One day back">‹</button>
+        <span className={`stamp ${dayBack.label ? 'past' : 'muted'}`} aria-live="polite">{dayBack.label ?? liveText(last, loading)}</span>
+        <button className="btn quiet" onClick={() => dayBack.forward?.()} disabled={!dayBack.forward} aria-label="One day forward" title="One day forward">›</button>
+        {dayBack.label && <button className="btn quiet" onClick={dayBack.live}>Back to live</button>}
+      </div> : <span className="stamp muted">{liveText(last, loading)}</span>)}
       <div className="spacer" />
       {share}
       <Popover label="Options">

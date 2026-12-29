@@ -12,7 +12,7 @@ import { formatPrice } from '../lib/format.ts';
 import { placeLabels } from '../lib/layout.ts';
 import type { RenderModel } from './model.ts';
 import { currentSegments, type Segment } from './state.ts';
-import { timeToLogical } from './time.ts';
+import { barIndexAt, timeToLogical } from './time.ts';
 import { logicalToX, type LogicalScale } from './coords.ts';
 import { withAlpha } from './theme.ts';
 import { easeOut, MOTION } from '../lib/motion.ts';
@@ -108,12 +108,22 @@ export class LevelsLayer implements ISeriesPrimitive<Time> {
 
   private drawLabels(target: CanvasRenderingTarget2D) {
     const m = this.model;
-    // Labels off: the lines alone.
-    if (!this.p || !m.times.length || m.levelLabels === 'off') return;
+    if (!this.p || !m.times.length) return;
     const mode = m.levelLabels;
-    const { series } = this.p;
+    const { series, chart } = this.p;
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
-      const cur = currentSegments(m.segments, m.labelAt)
+      // Looking back: cover what came after that day. The bars stay in place, so drawings and TPO keep their positions.
+      if (m.until !== null) {
+        const x = logicalToX(chart.timeScale() as unknown as LogicalScale, barIndexAt(m.times, m.until) + 0.5);
+        if (x !== null && x < mediaSize.width) {
+          ctx.fillStyle = m.palette.plate;
+          ctx.fillRect(Math.max(0, x), 0, mediaSize.width - Math.max(0, x), mediaSize.height);
+        }
+      }
+      // Labels off: the lines alone.
+      if (mode === 'off') return;
+      const cur = currentSegments(m.segments, m.until ?? m.labelAt)
+        .filter((s) => m.until === null || !s.developing)
         .map((s) => ({ s, y: series.priceToCoordinate(s.price) as number | null }))
         .filter((o): o is { s: Segment; y: number } => o.y !== null && o.y >= 0 && o.y <= mediaSize.height);
       const capacity = Math.max(1, Math.floor(mediaSize.height / LABEL_GAP) - 1);

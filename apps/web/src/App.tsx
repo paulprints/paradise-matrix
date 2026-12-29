@@ -20,6 +20,8 @@ import { useShare } from './share/useShare.ts';
 import { useChart } from './useChart.ts';
 import { useSignalVolume } from './useSignalVolume.ts';
 import { latestSessions } from './lib/optionSignals.ts';
+import { dayLabel, sessionOver, stepDay, tradingDays } from './lib/days.ts';
+import { barSpan } from './chart/time.ts';
 import { levelName } from '@paradise/contract';
 
 /** Sessions the "each day" lookback works out (the server's limit). */
@@ -44,6 +46,8 @@ export function App() {
   const [view, setViewState] = useState<ViewState>(() => parseView(location.search));
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [row, setRow] = useState<HeatRow | null>(null);
+  /** Chart look-back: the trading date shown (null = live). Not in the address bar. */
+  const [day, setDay] = useState<string | null>(null);
   const [handles, setHandles] = useState<ChartHandles | null>(null);
   const [details, setDetails] = useState(readDetails);
   const [tpoSettings, setTpoSettings] = useState<TpoSettings>(loadTpo);
@@ -131,6 +135,33 @@ export function App() {
     return s ? { tf: s.tf, label: levelName(s.tf, s.key), price: s.price, developing: s.developing, sourceLabel: formatBarTime(s.source, s.tf, tz) } : undefined;
   }, [segById, chart.state]);
 
+  // Looking back a day at a time (candles up to daily; a weekly or monthly candle spans many days).
+  useEffect(() => { setDay(null); }, [view.symbol]);
+  const barTimes = chart.state?.bars;
+  const dayTf = !!chart.state && chart.state.chartTf !== 'W' && chart.state.chartTf !== 'M';
+  const days = useMemo(() => (chart.state && dayTf ? tradingDays(chart.state.bars.map((b) => b.t), chart.state.instrument) : []),
+    [barTimes?.length, barTimes?.[0]?.t, lastBarT, chart.state?.instrument, dayTf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownDay = day === null ? undefined : days.find((d) => d.date === day);
+  const until = shownDay?.last ?? null;
+  // The day is at or before the oldest one loaded (or a finer timeframe reaches less far back): fetch more.
+  const wantOlder = day !== null && !!days[0] && days[0].date >= day;
+  useEffect(() => {
+    if (wantOlder && !chart.loading && chart.canLoadMore && (barTimes?.length ?? 0) >= chart.history) chart.loadMore();
+  }, [wantOlder, chart.loading, chart.canLoadMore, chart.history, barTimes?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dayBack = useMemo(() => {
+    const s = chart.state;
+    if (!s || !dayTf) return null;
+    const over = sessionOver(s.bars[s.bars.length - 1], s.chartTf, barSpan(s.bars.map((b) => b.t)), Date.parse(s.generatedAt) / 1000);
+    const from = shownDay?.date ?? null;
+    const go = (by: -1 | 1) => {
+      const next = stepDay(days, from, by, over);
+      return next === undefined ? null : () => { setRow(null); setDay(next); };
+    };
+    return { label: from && dayLabel(from), back: go(-1), forward: go(1), live: () => { setRow(null); setDay(null); } };
+  }, [chart.state, days, dayTf, shownDay?.date]);
+  // The Frames facts describe the market now, so they are left out while looking back.
+  const chartInfo = useMemo(() => (chart.state && until !== null ? { ...chart.state, frames: [] } : chart.state), [chart.state, until]);
+
   const more = useRef(0);
   const onNeedMore = useCallback(() => {
     const st = chart.state;
@@ -186,6 +217,7 @@ export function App() {
           last={(() => { const d = view.view === 'chart' ? chart.state : ladder.data; return d?.lastPrice ? { time: d.lastPrice.time, generatedAt: d.generatedAt, tz: d.instrument.timezone } : null; })()}
           theme={theme} onTheme={() => setTheme(theme === 'plate' ? 'paper' : 'plate')}
           onAdmin={() => setPage('members')} onSignOut={() => { api.logout(); setUser(null); }}
+          dayBack={dayBack}
           symbolLocked={!!route}
           signalInfo={stockChart ? { ...sigVol, available: signalTf } : null}
           tpo={tpoSettings} setTpo={setTpo} candles={candles} setCandles={setCandles}
@@ -207,7 +239,7 @@ export function App() {
               scope={route ? 'on this shared chart, for everyone' : `on ${view.symbol}`}
             />}
             <div className="chart-wrap">
-              <ChartView state={chart.state} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} levelLabels={view.levelLabels} signals={stockChart && signalTf ? { calls: view.sigCalls, puts: view.sigPuts, volume: sigVol.data } : null} />
+              <ChartView state={chart.state} until={until} groups={view.groups} heat={view.heat} heatStyle={view.heatStyle} theme={theme} onInspect={setRow} onNeedMore={onNeedMore} onReady={setHandles} tpo={tpoProp} candles={candles} levelLabels={view.levelLabels} signals={stockChart && signalTf ? { calls: view.sigCalls, puts: view.sigPuts, volume: sigVol.data } : null} />
               {draw.textPrompt && (
                 <input
                   className="text-prompt" style={{ left: draw.textPrompt.x, top: draw.textPrompt.y - 14 }} autoFocus maxLength={200}
@@ -217,7 +249,7 @@ export function App() {
                 />
               )}
             </div>
-            {details ? <Inspector data={chart.state} resolve={resolveChart} heatStyle={view.heatStyle} row={row} title="Read the chart" onClose={() => setDetails(false)} /> : <button className="side-tab" onClick={() => setDetails(true)} aria-controls="details-panel" aria-expanded={false} title="Show details (I)"><span>Details</span></button>}
+            {details ? <Inspector data={chartInfo!} resolve={resolveChart} heatStyle={view.heatStyle} row={row} title="Read the chart" onClose={() => setDetails(false)} /> : <button className="side-tab" onClick={() => setDetails(true)} aria-controls="details-panel" aria-expanded={false} title="Show details (I)"><span>Details</span></button>}
           </div>
         ) : <div className="signin"><p className="dim">{error ? 'Nothing to show yet.' : `Loading ${view.symbol}…`}</p></div>
       ) : ladder.data ? (
