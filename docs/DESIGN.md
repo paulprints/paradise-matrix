@@ -50,6 +50,8 @@ Two library behaviours we work around (observed on 5.2.1, and covered by tests):
 
 Measured: zoom frames render within one display refresh (about 35 ms across 2 animation frames at 60 Hz, with 1,000 candles and about 3,800 level segments). The Ladder view remains for a quick single-column read.
 
+**Looking back by day.** ‹ › in the top bar end the chart at an earlier trading day (candles up to daily; CME evening bars belong to the next trading date). All bars stay loaded and the later ones are covered with the background color, so drawings and TPO keep their positions; the price axis fits the bars shown, and labels name the levels in force on that day (developing levels are left out). After a close, live labels describe the next session, so the first step back is the session that just ended.
+
 ## Shared charts (v2.2)
 
 Three ways to use one feature: **watch** (viewers can copy drawings to their own charts), **present** (followers' candle timeframe, level timeframes and visible range track the presenter), and **draw together** (editors draw at once and see each other's cursors). All three come from one link; what each person can do is set on the people list. Research and alternatives: the project doc *chart-sharing-research*.

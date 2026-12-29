@@ -21,6 +21,8 @@ export class RenderModel {
   levelLabels: LevelLabelMode = 'full';
   /** The instant those labels describe (see labelTime). */
   labelAt: number | null = null;
+  /** Looking back: start of the last bar shown. Everything after that bar is covered, and labels describe that bar. */
+  until: number | null = null;
   tick = 0.01;
   tz = 'America/New_York';
   palette!: Palette;
